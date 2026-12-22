@@ -33,4 +33,9 @@ long="# ${(l:200::中:)pad}"
 copy "$long"
 run "FOLDER:$dir" || fail "long multibyte title"
 
+mkdir "$dir/clicked"
+env -i HOME="$HOME" CLIPSAVE_PBOARD=find /bin/zsh "$script" "$dir/clicked" >/dev/null
+clicked=("$dir"/clicked/*.md(N))
+(( $#clicked == 1 )) || fail "a clicked folder was ignored"
+
 print "ok"

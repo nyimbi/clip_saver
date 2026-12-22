@@ -22,8 +22,8 @@ build() {
 	mkdir -p "$bundle/Contents"
 
 	command="for f in \"\$@\"; do \"$script\" \"\$f\"; done"
-	# This one reads the Finder selection itself, so it must run exactly once.
-	[[ "$2" == save_clipboard_md.sh ]] && command="\"$script\""
+	# This one acts once on the whole selection.
+	[[ "$2" == save_clipboard_md.sh ]] && command="\"$script\" \"\$@\""
 
 	cat >"$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

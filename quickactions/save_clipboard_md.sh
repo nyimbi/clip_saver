@@ -96,7 +96,21 @@ error_message() {
 # If there is no useful selection, use the front Finder window's folder.
 # ----------------------------------------------------------------------------
 
-FINDER_TARGET="${CLIPSAVE_TARGET:-$(
+# The item that was right-clicked, when the Quick Action passed exactly one.
+target_from_argument() {
+    if [[ $# -ne 1 ]]; then
+        return 0
+    elif [[ -d "$1" ]]; then
+        print -r -- "FOLDER:$1"
+    elif [[ -f "$1" && "${1:l}" == *.(md|markdown) ]]; then
+        print -r -- "FILE:$1"
+    else
+        print -r -- "OTHER"
+    fi
+}
+
+FINDER_TARGET="${CLIPSAVE_TARGET:-$(target_from_argument "$@")}"
+[[ -n "$FINDER_TARGET" ]] || FINDER_TARGET="$(
     /usr/bin/osascript <<'APPLESCRIPT'
 tell application "Finder"
 
@@ -155,7 +169,7 @@ tell application "Finder"
 
 end tell
 APPLESCRIPT
-)}"
+)"
 
 # ----------------------------------------------------------------------------
 # Validate Finder target

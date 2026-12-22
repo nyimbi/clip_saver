@@ -66,16 +66,27 @@ APPLESCRIPT
 
 [[ -z "$RESPONSE" ]] && exit 0
 
+# A typed name is a name, not a path: it must stay inside the chosen folder.
+RESPONSE="$(printf '%s' "$RESPONSE" | tr -d '[:cntrl:]' | tr '/:' '--' | sed -E 's/^[[:space:].]+//; s/[[:space:]]+$//')"
+[[ -z "$RESPONSE" ]] && RESPONSE="$DEFAULT_NAME"
+case "$(printf '%s' "$RESPONSE" | tr '[:upper:]' '[:lower:]')" in
+	*.md | *.markdown | *.txt) ;;
+	*) RESPONSE="$RESPONSE.md" ;;
+esac
+
 TARGET_PATH="$TARGET_DIR/$RESPONSE"
 
 if [[ -e "$TARGET_PATH" ]]; then
-	OVERWRITE=$(osascript <<APPLESCRIPT 2>/dev/null || echo ""
-try
-	display dialog "\"$RESPONSE\" already exists in this folder. Overwrite?" buttons {"Cancel", "Overwrite"} default button "Cancel" with title "$TITLE"
-	return "yes"
-on error
-	return ""
-end try
+	# The name goes in as an argument so that quotes in it are never script.
+	OVERWRITE=$(osascript - "$RESPONSE" "$TITLE" <<'APPLESCRIPT' 2>/dev/null || echo ""
+on run argv
+	try
+		display dialog (quote & item 1 of argv & quote & " already exists in this folder. Overwrite?") buttons {"Cancel", "Overwrite"} default button "Cancel" with title (item 2 of argv)
+		return "yes"
+	on error
+		return ""
+	end try
+end run
 APPLESCRIPT
 )
 	[[ "$OVERWRITE" != "yes" ]] && exit 0

@@ -14,7 +14,7 @@ fail() { print -u2 "FAIL: $1"; exit 1 }
 print -r -- '#!/bin/sh
 exec /usr/bin/pbpaste -pboard find' > "$tmp/pbpaste"
 print -r -- '#!/bin/sh
-[ $# -eq 0 ] && echo new.md; exit 0' > "$tmp/osascript"
+[ $# -eq 0 ] && echo "${TYPED:-new.md}"; exit 0' > "$tmp/osascript"
 chmod +x "$tmp/pbpaste" "$tmp/osascript"
 run() { env -i PATH="$tmp:/usr/bin:/bin" /bin/bash "$here/$1" "$2" >/dev/null }
 
@@ -27,7 +27,13 @@ print -r -- start > "$tmp/a.md"
 run paste-append-file.sh "$tmp/a.md"
 [[ "$(<$tmp/a.md)" == *"$body" ]] || fail "paste-append-file content"
 
+mkdir "$tmp/in"
+env -i PATH="$tmp:/usr/bin:/bin" TYPED='../.sneaky/name' /bin/bash "$here/paste-new-file.sh" "$tmp/in" >/dev/null
+[[ -f "$tmp/in/-.sneaky-name.md" ]] || fail "typed path escaped or lost: $(ls -A $tmp/in $tmp)"
+
 SERVICES_DIR="$tmp/Services" BACKUP_DIR="$tmp/backups" "$here/install.sh" >/dev/null
 bundles=("$tmp"/Services/*.workflow(N))
 (( $#bundles == 3 )) || fail "expected 3 workflows, got $#bundles"
+grep -q 'save_clipboard_md.sh" "$@"' "$tmp/Services/Save Clipboard as Markdown.workflow/Contents/document.wflow" \
+	|| fail "the clicked item is not passed to the script"
 print "ok"
