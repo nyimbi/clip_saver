@@ -53,7 +53,7 @@ final class ArchiveStoreTests: XCTestCase {
     func testSchemaVersionIsRecorded() throws {
         let archive = try store()
         let version = try archive.database.scalarInt("SELECT value FROM meta WHERE key = 'schema_version'")
-        XCTAssertEqual(version, 1)
+        XCTAssertEqual(version, 2)
     }
 
     /// FTS5 can be compiled out of a SQLite build. Apple's system library has

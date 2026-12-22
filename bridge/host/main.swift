@@ -90,4 +90,8 @@ func write(_ data: Data) {
     }
 }
 
-serve()
+if CommandLine.arguments.contains("--version") {
+    print("clipboard-saver-host protocol \(BridgeHandler.currentVersion)")
+} else {
+    serve()
+}

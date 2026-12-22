@@ -19,9 +19,11 @@ enum Destination: Equatable {
     case daily(URL)
     case append(URL, name: String)
 
+    /// The folder that must exist and be writable.
     var directory: URL {
         switch self {
-        case .separate(let url), .daily(let url), .append(let url, _): return url
+        case .separate(let url), .daily(let url): return url
+        case .append(let file, _): return file.deletingLastPathComponent()
         }
     }
 
@@ -61,7 +63,14 @@ enum Destination: Equatable {
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
             switch behaviour {
             case "daily": return .daily(url)
-            case "append": return .append(url, name: name)
+            case "append":
+                // A folder means "a file of this name in it".
+                var isDirectory: ObjCBool = false
+                if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                    let file = name.lowercased().hasSuffix(".md") ? name : name + ".md"
+                    return .append(url.appendingPathComponent(file), name: name)
+                }
+                return .append(url, name: name)
             default: return .separate(url)
             }
         }
@@ -72,7 +81,7 @@ enum Destination: Equatable {
             switch destination {
             case .separate: behaviour = "separate"
             case .daily: behaviour = "daily"
-            case .append(_, let file): behaviour = "append"; self.name = file
+            case .append(let url, let file): behaviour = "append"; self.name = file; self.path = url.path
             }
         }
     }

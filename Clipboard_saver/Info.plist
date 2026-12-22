@@ -112,11 +112,9 @@
 			<array>
 				<string>NSStringPboardType</string>
 			</array>
+			<!-- Empty: offered in every app, and enabled by default. -->
 			<key>NSRequiredContext</key>
-			<dict>
-				<key>NSApplicationIdentifier</key>
-				<string>com.apple.finder</string>
-			</dict>
+			<dict/>
 		</dict>
 	</array>
 </dict>

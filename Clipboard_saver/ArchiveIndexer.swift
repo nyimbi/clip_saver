@@ -71,7 +71,9 @@ struct ArchiveIndexer {
         // Forget files that have been deleted or moved. Only paths already in the
         // index are considered, so this can never remove an entry for a file
         // that simply lives in another folder.
-        for path in try store.allPaths() where !seen.contains(path) {
+        let root = folder.standardizedFileURL.path
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        for path in try store.allPaths() where path.hasPrefix(prefix) && !seen.contains(path) {
             try store.removeDocument(atPath: path)
             report.removed += 1
         }

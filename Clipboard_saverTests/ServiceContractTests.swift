@@ -89,12 +89,11 @@ final class ServiceContractTests: XCTestCase {
         XCTAssertFalse(types.contains("public.rtf"))
     }
 
-    /// Search is only useful in a folder context, and declaring no context would
-    /// put it in every application's Services menu.
-    func testTheSearchServiceIsOfferedInFinder() throws {
+    /// The query is selected text, which can be in any app.
+    func testTheSearchServiceIsOfferedEverywhere() throws {
         let search = try XCTUnwrap(services.first { ($0["NSMessage"] as? String) == "searchArchive" })
-        let context = search["NSRequiredContext"] as? [String: String]
-        XCTAssertEqual(context?["NSApplicationIdentifier"], "com.apple.finder")
+        let context = search["NSRequiredContext"] as? [String: Any]
+        XCTAssertEqual(context?.isEmpty, true)
     }
 
     /// Every `NSMessage` must name a method that the services provider

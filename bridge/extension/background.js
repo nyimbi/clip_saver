@@ -86,12 +86,12 @@ async function captureConversation(tabId) {
 		const response = await sendToTab(tabId, { action: 'capture' });
 		if (!response?.ok) throw response?.error ?? { message: 'The page did not answer.' };
 
-		// `behaviour: 'ask'` from the menu, so the user chooses the folder.
-		// The command key skips the prompt, which is the point of a shortcut.
+		// The host has no window to prompt with, so the app's configured
+		// destination decides where this lands.
 		const result = await save(chrome.runtime, {
 			conversation: response.conversation,
 			confidence: response.confidence,
-			behaviour: 'ask',
+			behaviour: 'auto',
 		});
 
 		await finish(tabId, summarise(result, response.confidence));
@@ -123,7 +123,7 @@ async function captureArticle(tabId) {
 				turns: [{ role: 'assistant', body: response.page.html, format: 'html' }],
 			},
 			confidence: response.page.confidence,
-			behaviour: 'ask',
+			behaviour: 'auto',
 		});
 
 		await finish(tabId, summarise(result, response.page.confidence));

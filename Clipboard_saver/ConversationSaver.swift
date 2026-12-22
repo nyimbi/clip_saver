@@ -48,10 +48,12 @@ struct ConversationSaver {
     /// settings.
     var defaults: UserDefaults = .standard
 
-    /// Asks for a filename. `nil` when the user cancels.
-    var requestFilename: (_ suggested: String, _ directory: URL) -> String?
+    /// Asks for a filename, returning `nil` when the user cancels. Absent when
+    /// there is no way to ask (the browser's host has no window), in which case
+    /// `ask` saves under the suggested name.
+    var requestFilename: ((_ suggested: String, _ directory: URL) -> String?)?
 
-    init(requestFilename: @escaping (String, URL) -> String? = { _, _ in nil }) {
+    init(requestFilename: ((String, URL) -> String?)? = nil) {
         self.requestFilename = requestFilename
     }
 
@@ -131,8 +133,12 @@ struct ConversationSaver {
         case .auto:
             name = suggested
         case .ask:
-            guard let chosen = requestFilename(suggested, directory) else { throw Failure.cancelled }
-            name = chosen
+            if let requestFilename {
+                guard let chosen = requestFilename(suggested, directory) else { throw Failure.cancelled }
+                name = chosen
+            } else {
+                name = suggested
+            }
         }
 
         let target = action == .writeAlongside
@@ -165,11 +171,11 @@ struct ConversationSaver {
         )
 
         let exists = FileManager.default.fileExists(atPath: url.path)
-        let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-
         // A file that exists but does not read as text is not something to
-        // rewrite. `String(contentsOf:)` failing is the signal.
-        if exists && existing.isEmpty { throw Failure.unwritable(url.path) }
+        // rewrite. An empty one is fine.
+        let read = try? String(contentsOf: url, encoding: .utf8)
+        if exists && read == nil { throw Failure.unwritable(url.path) }
+        let existing = read ?? ""
 
         let action = DailyNote.decide(note: existing, conversation: conversation)
         guard let updated = DailyNote.apply(action, note: existing, conversation: conversation) else {
@@ -197,8 +203,9 @@ struct ConversationSaver {
     /// and not acceptable as a default.
     private func saveAppending(_ conversation: Conversation, into url: URL) throws -> Result {
         let exists = FileManager.default.fileExists(atPath: url.path)
-        let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        if exists && existing.isEmpty { throw Failure.unwritable(url.path) }
+        let read = try? String(contentsOf: url, encoding: .utf8)
+        if exists && read == nil { throw Failure.unwritable(url.path) }
+        let existing = read ?? ""
 
         let updated = DailyNote.appending(DailyNote.makeSection(conversation), to: existing)
         try writeAtomically(updated, to: url, directory: url.deletingLastPathComponent())

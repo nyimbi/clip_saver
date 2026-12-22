@@ -53,7 +53,7 @@ struct ArchiveStore {
 
     /// `schemaVersion` is stored in the same transaction as the migration so a
     /// half-applied upgrade cannot leave the version claiming success.
-    private static let schemaVersion = 1
+    private static let schemaVersion = 2
 
     private func migrate() throws {
         try database.execute("PRAGMA foreign_keys = ON")
@@ -122,6 +122,13 @@ struct ArchiveStore {
         try database.execute("CREATE INDEX IF NOT EXISTS messages_document ON messages(document_id, turn)")
         try database.execute("CREATE INDEX IF NOT EXISTS tags_tag ON tags(tag)")
 
+        // Version 1 left full-text rows behind when a document was removed, and
+        // a reused row id then matched another message's words.
+        let stored = try database.query("SELECT value FROM meta WHERE key = 'schema_version'") { $0.string(0) ?? "" }.first
+        if let stored, (Int(stored) ?? 0) < 2 {
+            try database.execute("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
+        }
+
         try database.run("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)", [
             .text(String(Self.schemaVersion))
         ])
@@ -140,6 +147,15 @@ struct ArchiveStore {
     /// Removes a document and its messages. Only ever called for a file that has
     /// disappeared from disk, so it is not a destructive path for live data.
     func removeDocument(atPath path: String) throws {
+        // The cascade does not reach the full-text table, and its rows can only
+        // be removed while the message they index still exists.
+        try database.run(
+            """
+            DELETE FROM messages_fts WHERE rowid IN
+                (SELECT m.id FROM messages m JOIN documents d ON d.id = m.document_id WHERE d.path = ?)
+            """,
+            [.text(path)]
+        )
         try database.run("DELETE FROM documents WHERE path = ?", [.text(path)])
     }
 

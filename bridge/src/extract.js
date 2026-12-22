@@ -320,7 +320,7 @@ function valueAttributeIn(selector) {
  */
 export async function saveConversation(
 	bridge,
-	{ conversation, confidence, destination, behaviour = 'ask', timeoutMs = NATIVE_TIMEOUT_MS }
+	{ conversation, confidence, destination, behaviour = 'auto', timeoutMs = NATIVE_TIMEOUT_MS }
 ) {
 	const id = crypto.randomUUID();
 

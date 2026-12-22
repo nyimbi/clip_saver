@@ -125,8 +125,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The result goes on the pasteboard as well as into a panel: the user
         // almost always wants to paste the match somewhere, and this is the same
         // clipboard-first workflow as the rest of the app.
-        pasteboard.clearContents()
-        pasteboard.setString(markdown, forType: .string)
+        // The general pasteboard: the one handed to a service is private to
+        // this request, and writing to it reaches nobody.
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(markdown, forType: .string)
 
         presentSearchResult(markdown, error: error)
     }
@@ -174,12 +176,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return finish(.cancelled, reveal: false, error)
         }
 
-        finish(save(export: export, into: directories, name: chosen), reveal: reveal, error)
+        let targets = Self.directories(choosing: chosen, offered: directories)
+        finish(save(export: export, into: targets, name: chosen.lastPathComponent), reveal: reveal, error)
     }
 
     /// Shows a save panel seeded with `suggested` in `directory`. Returns the
-    /// filename to use, or `nil` only when the user cancels.
-    private func askForFilename(suggesting suggested: String, in directory: URL) -> String? {
+    /// file to write, or `nil` only when the user cancels.
+    private func askForFilename(suggesting suggested: String, in directory: URL) -> URL? {
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
@@ -192,7 +195,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard panel.runModal() == .OK else { return nil }
         // The user may type anything, including a path separator, so the name
         // is sanitised again before it reaches the file system.
-        return Self.resolveTypedFilename(panel.nameFieldStringValue, fallback: suggested)
+        guard let name = Self.resolveTypedFilename(panel.nameFieldStringValue, fallback: suggested) else {
+            return nil
+        }
+        // The user may have browsed somewhere else; that folder is the answer.
+        let folder = panel.url?.deletingLastPathComponent() ?? directory
+        return folder.appendingPathComponent(name)
+    }
+
+    /// The folder picked in the save panel replaces the first one offered.
+    static func directories(choosing chosen: URL, offered: [URL]) -> [URL] {
+        let folder = chosen.deletingLastPathComponent()
+        let rest = offered.dropFirst().filter { $0.standardizedFileURL.path != folder.standardizedFileURL.path }
+        return [folder] + rest
     }
 
     /// Turns whatever the user typed into a legal filename.
