@@ -104,7 +104,18 @@ enum NativeMessage {
 
     static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        // JavaScript's toISOString always writes milliseconds, which `.iso8601`
+        // rejects on macOS 15. Accept a timestamp with or without them.
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let text = try container.decode(String.self)
+            let format = ISO8601DateFormatter()
+            format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = format.date(from: text) { return date }
+            format.formatOptions = [.withInternetDateTime]
+            if let date = format.date(from: text) { return date }
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "not an ISO 8601 date: \(text)")
+        }
         return decoder
     }
 }

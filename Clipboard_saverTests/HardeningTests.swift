@@ -281,3 +281,14 @@ final class TestIsolationTests: XCTestCase {
 		XCTAssertTrue(try ArchiveStore.defaultURL().path.contains("Clipboard_saver-tests"))
 	}
 }
+
+final class BridgeDateTests: XCTestCase {
+
+	/// The extension sends `Date.toISOString()`, which has milliseconds.
+	func testTimestampsDecodeWithAndWithoutMilliseconds() throws {
+		for text in ["2026-01-02T03:04:05.678Z", "2026-01-02T03:04:05Z"] {
+			let date = try NativeMessage.decoder().decode([Date].self, from: Data("[\"\(text)\"]".utf8))
+			XCTAssertEqual(date.first.map { Int($0.timeIntervalSince1970) }, 1_767_323_045, text)
+		}
+	}
+}
