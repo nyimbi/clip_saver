@@ -101,8 +101,13 @@ struct SearchView: View {
                     ForEach(Array(model.hits.enumerated()), id: \.offset) { index, hit in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(hit.title.isEmpty ? (hit.path as NSString).lastPathComponent : hit.title).bold()
-                            Text(hit.snippet.replacingOccurrences(of: "<<", with: "").replacingOccurrences(of: ">>", with: ""))
+                            // Newlines would use up both lines before the match.
+                            Text(hit.snippet.replacingOccurrences(of: "<<", with: "").replacingOccurrences(of: ">>", with: "")
+                                .split(whereSeparator: \.isWhitespace).joined(separator: " "))
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            // Copies of one file are told apart by their folder.
+                            Text(((hit.path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath)
+                                .font(.caption2).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.head)
                         }.tag(index)
                     }
                 }
@@ -116,7 +121,7 @@ struct SearchView: View {
                 .frame(minWidth: 320)
             }
             HStack {
-                Text(model.status.isEmpty ? "\(model.hits.count) matches" : model.status)
+                Text(!model.status.isEmpty || model.query.isEmpty ? model.status : "\(model.hits.count) matches")
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Show in Finder") {
