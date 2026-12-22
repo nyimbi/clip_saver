@@ -53,7 +53,7 @@ struct ArchiveStore {
 
     /// `schemaVersion` is stored in the same transaction as the migration so a
     /// half-applied upgrade cannot leave the version claiming success.
-    private static let schemaVersion = 2
+    private static let schemaVersion = 3
 
     private func migrate() throws {
         try database.execute("PRAGMA foreign_keys = ON")
@@ -127,6 +127,12 @@ struct ArchiveStore {
         let stored = try database.query("SELECT value FROM meta WHERE key = 'schema_version'") { $0.string(0) ?? "" }.first
         if let stored, (Int(stored) ?? 0) < 2 {
             try database.execute("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
+        }
+
+        // Version 2 indexed files without role headings as empty. Forget their
+        // mtime so the next pass reads them again.
+        if let stored, (Int(stored) ?? 0) < 3 {
+            try database.execute("UPDATE documents SET mtime = 0 WHERE turn_count = 0")
         }
 
         try database.run("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)", [

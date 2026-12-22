@@ -64,7 +64,7 @@ final class ArchiveIndexerTests: XCTestCase {
 
     func testNonMarkdownFilesAreIgnored() throws {
         try writeFile("a.md", conversation("A", turns: [Turn(role: .user, body: "indexed")]))
-        try writeRaw("notes.txt", "not markdown")
+        try writeRaw("page.html", "<p>not markdown</p>")
         try writeRaw("data.json", "{}")
 
         let store = try archive()

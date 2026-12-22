@@ -104,7 +104,7 @@ enum DestinationResolver {
     /// `defaults` is injectable so this is testable without writing to the
     /// user's real settings — a test that reached `.standard` would silently
     /// repoint a real user's daily notes at a temporary directory.
-    static func resolve(preset: String?, defaults: UserDefaults = .standard) -> Destination {
+    static func resolve(preset: String?, defaults: UserDefaults = AppSettings.defaults) -> Destination {
         let presets = load(defaults: defaults)
         if let preset, let found = presets.first(where: { $0.name == preset }) {
             return found.resolved()
@@ -132,14 +132,14 @@ enum DestinationResolver {
     /// returns empty for anything that is not an array of strings. Every
     /// configured destination then vanished on the next read, with no error --
     /// so a user's daily-note setting quietly stopped being daily.
-    static func load(defaults: UserDefaults = .standard) -> [Destination.Preset] {
+    static func load(defaults: UserDefaults = AppSettings.defaults) -> [Destination.Preset] {
         guard let data = defaults.data(forKey: defaultsKey),
               let decoded = try? JSONDecoder().decode([Destination.Preset].self, from: data)
         else { return [] }
         return decoded
     }
 
-    static func save(_ presets: [Destination.Preset], defaults: UserDefaults = .standard) {
+    static func save(_ presets: [Destination.Preset], defaults: UserDefaults = AppSettings.defaults) {
         guard let data = try? JSONEncoder().encode(presets) else { return }
         defaults.set(data, forKey: defaultsKey)
     }

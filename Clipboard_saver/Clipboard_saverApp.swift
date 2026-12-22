@@ -7,11 +7,9 @@ struct Clipboard_saverApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {
-        // The app exists only to serve the Services menu, so there is no
-        // window and no menu bar. `LSUIElement` in Info.plist keeps it out of
-        // the Dock.
+        // `LSUIElement` in Info.plist keeps the app out of the Dock.
         Settings {
-            EmptyView()
+            SettingsView(model: SettingsModel())
         }
     }
 }
@@ -50,6 +48,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // worth interrupting the user over.
             NSLog("Clipboard Saver could not register as a login item: \(error.localizedDescription)")
         }
+    }
+
+    // MARK: - Settings
+
+    private var settingsWindow: NSWindow?
+
+    /// Opening the app again, from Finder or Spotlight, shows its settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSettings()
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    @objc func showSettings() {
+        if settingsWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: SettingsModel())))
+            window.title = "Clipboard Saver Settings"
+            window.isReleasedWhenClosed = false
+            settingsWindow = window
+        }
+        NSApp.activate()
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - Services
@@ -119,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return finish(.failed("Copy some words to search for, then run this service again."), reveal: false, error)
         }
 
-        let result = SearchService.search(query, folders: SearchService.folders())
+        let result = SearchService.search(query, folders: SearchService.searchedFolders())
         let markdown = result.markdown()
 
         // The result goes on the pasteboard as well as into a panel: the user
@@ -150,9 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Reads the clipboard, asks for a filename, then writes.
     ///
     /// The filename is offered pre-filled with the document's own title and
-    /// stays fully editable. A save panel is modal here on purpose: the process
-    /// terminates as soon as the service returns, so an asynchronous panel
-    /// would be killed before the user could answer it.
+    /// stays fully editable. A save panel is modal here on purpose: the service
+    /// must not return before it knows the outcome.
     private func saveInteractively(
         pasteboard: NSPasteboard,
         into directories: [URL],
@@ -191,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.title = "Save Clipboard as Markdown"
         panel.prompt = "Save"
         panel.message = "Choose a name for the clipboard contents."
+        NSApp.activate()
 
         guard panel.runModal() == .OK else { return nil }
         // The user may type anything, including a path separator, so the name
@@ -386,10 +407,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Reporting
 
-    /// Shows a read-only result panel and terminates.
-    ///
-    /// A modal panel rather than a window, for the same reason the save panel is
-    /// modal: the process is about to exit, and a window would vanish with it.
+    /// Offers to keep the results as a file.
     private func presentSearchResult(_ markdown: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
@@ -399,6 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.nameFieldStringValue = "Archived Chats.md"
         panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
 
+        NSApp.activate()
         if panel.runModal() == .OK {
             let target = panel.url ?? panel.directoryURL?
                 .appendingPathComponent(panel.nameFieldStringValue)
@@ -430,6 +449,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .failed(let message):
             error.pointee = message as NSString
         }
-        NSApp.terminate(nil)
     }
 }

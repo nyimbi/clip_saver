@@ -10,6 +10,9 @@ enum TurnRole: String, Codable, CaseIterable {
     /// Some platforms label the model's internal monologue separately from its
     /// answer. It is off by default because most people want the answer.
     case reasoning
+
+    /// A whole file with no turns in it, as the archive indexes one.
+    case document
 }
 
 /// How a turn's body is encoded on the wire.

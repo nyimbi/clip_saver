@@ -67,11 +67,24 @@ enum SearchService {
             let store = try ArchiveStore()
             let indexer = ArchiveIndexer(store: store)
 
+            // Files deleted from a folder that is no longer configured are
+            // never walked again, so they are dropped here.
+            if refresh {
+                for path in try store.allPaths() where !FileManager.default.fileExists(atPath: path) {
+                    try store.removeDocument(atPath: path)
+                }
+            }
+
             for folder in folders {
                 guard FileManager.default.fileExists(atPath: folder.path) else { continue }
                 result.scannedFolder = folder
-                if refresh {
+                var isDirectory: ObjCBool = false
+                _ = FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory)
+                if refresh, isDirectory.boolValue {
                     _ = try indexer.indexFolder(folder)
+                } else if refresh {
+                    var report = ArchiveIndexer.Report()
+                    try indexer.indexFile(folder, report: &report)
                 }
             }
 
@@ -91,12 +104,25 @@ enum SearchService {
     /// not exist, in which case the folder check skips it and the search runs
     /// against whatever else is configured. Creating a folder the user never
     /// asked for would be worse than finding nothing.
-    static func folders(fromDefaults defaults: UserDefaults = .standard) -> [URL] {
-        if let configured = defaults.stringArray(forKey: "archiveFolders"), !configured.isEmpty {
+    static func folders(fromDefaults defaults: UserDefaults = AppSettings.defaults) -> [URL] {
+        if let configured = defaults.stringArray(forKey: AppSettings.foldersKey), !configured.isEmpty {
             return configured.map { URL(fileURLWithPath: $0) }
         }
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         guard let documents else { return [] }
         return [documents.appendingPathComponent("Conversations", isDirectory: true)]
+    }
+
+    /// Everything a search covers: the configured folders and wherever saves
+    /// go. An append destination contributes its one file, not its folder.
+    static func searchedFolders(fromDefaults defaults: UserDefaults = AppSettings.defaults) -> [URL] {
+        let destinations = DestinationResolver.load(defaults: defaults).map { preset -> URL in
+            switch preset.resolved() {
+            case .separate(let url), .daily(let url), .append(let url, _): return url
+            }
+        }
+        var seen = Set<String>()
+        return (folders(fromDefaults: defaults) + destinations)
+            .filter { seen.insert($0.standardizedFileURL.path).inserted }
     }
 }

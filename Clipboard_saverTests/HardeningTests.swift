@@ -64,6 +64,57 @@ final class HardeningTests: XCTestCase {
         XCTAssertEqual(try store.documentCount(), 2)
     }
 
+    private func suite() -> UserDefaults {
+        let name = "hardening-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }
+
+    func testPlainTextFilesAreSearchable() throws {
+        try write("a note about wombats", "notes.txt")
+        let store = try ArchiveStore(inMemory: true)
+        try ArchiveIndexer(store: store).indexFolder(folder)
+        XCTAssertEqual(try store.search("wombats").count, 1)
+    }
+
+    func testSearchCoversDestinations() {
+        let defaults = suite()
+        let model = SettingsModel(defaults: defaults)
+        model.addDestination(path: folder.path)
+        XCTAssertTrue(SearchService.searchedFolders(fromDefaults: defaults).map(\.path).contains(folder.path))
+    }
+
+    func testSettingsSurviveAReload() {
+        let defaults = suite()
+        let model = SettingsModel(defaults: defaults)
+        model.addDestination(path: "/tmp/x/notes")
+        model.addDestination(path: "/tmp/y/notes")
+        model.makeDefault("notes 2")
+        model.addSearchFolder("/tmp/z")
+        let reloaded = SettingsModel(defaults: defaults)
+        XCTAssertEqual(reloaded.presets.map(\.name), ["notes 2", "notes"])
+        XCTAssertEqual(reloaded.searchFolders, ["/tmp/z"])
+    }
+
+    func testOldSettingsAreMigratedOnce() {
+        let old = suite(), new = suite()
+        old.set(["/tmp/old"], forKey: AppSettings.foldersKey)
+        AppSettings.migrate(from: old, to: new)
+        XCTAssertEqual(new.stringArray(forKey: AppSettings.foldersKey), ["/tmp/old"])
+        new.set([String](), forKey: AppSettings.foldersKey)
+        AppSettings.migrate(from: old, to: new)
+        XCTAssertEqual(new.stringArray(forKey: AppSettings.foldersKey), [])
+    }
+
+    func testAConfiguredDestinationIsUsedWhenNoneIsNamed() throws {
+        let defaults = suite()
+        DestinationResolver.save([.init(name: "n", path: folder.path)], defaults: defaults)
+        var saver = ConversationSaver()
+        saver.defaults = defaults
+        let result = try saver.save(conversation(), destination: nil, behaviour: .auto)
+        XCTAssertEqual(URL(fileURLWithPath: result.path ?? "").deletingLastPathComponent().lastPathComponent, folder.lastPathComponent)
+    }
+
     func testAnEmptyLogFileAcceptsASave() throws {
         try write("", "log.md")
         let url = folder.appendingPathComponent("log.md")

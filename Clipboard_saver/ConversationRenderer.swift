@@ -308,6 +308,7 @@ enum ConversationRenderer {
         case .user: return "## User"
         case .assistant: return "## Assistant"
         case .reasoning: return "## Reasoning"
+        case .document: return "## Document"
         }
     }
 

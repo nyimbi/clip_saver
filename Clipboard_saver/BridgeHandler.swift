@@ -239,7 +239,7 @@ struct BridgeHandler {
         guard let query = request.query else {
             return failure(request, .init(code: .malformedRequest, message: "No query.", recoverable: false))
         }
-        let result = SearchService.search(query, folders: SearchService.folders())
+        let result = SearchService.search(query, folders: SearchService.searchedFolders())
         if let error = result.error {
             return failure(request, .init(code: .internalError, message: error, recoverable: true))
         }

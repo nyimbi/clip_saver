@@ -46,7 +46,7 @@ struct ConversationSaver {
     /// Where configured destinations come from. Injectable for the same reason
     /// the resolver takes them: a test must not write to the user's real
     /// settings.
-    var defaults: UserDefaults = .standard
+    var defaults: UserDefaults = AppSettings.defaults
 
     /// Asks for a filename, returning `nil` when the user cancels. Absent when
     /// there is no way to ask (the browser's host has no window), in which case
@@ -77,6 +77,9 @@ struct ConversationSaver {
                 into: Destination.resolve(preset: nil, path: destination),
                 behaviour: behaviour
             )
+        }
+        if !DestinationResolver.load(defaults: defaults).isEmpty {
+            return try write(conversation, into: DestinationResolver.resolve(preset: nil, defaults: defaults), behaviour: behaviour)
         }
         // Nothing named, so this is the fallback rather than a configuration.
         let folder = try check(DestinationResolver.defaultDirectory() ?? URL(fileURLWithPath: "/"), configured: false)

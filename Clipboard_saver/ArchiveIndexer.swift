@@ -41,7 +41,7 @@ struct ArchiveIndexer {
 
     init(store: ArchiveStore) { self.store = store }
 
-    /// Indexes every Markdown file under `folder`, recursively.
+    /// Indexes every Markdown and text file under `folder`, recursively.
     ///
     /// - Parameter force: ignore mtimes and re-read everything. Used after a
     ///   format change, when a file's mtime is no longer evidence that the
@@ -57,7 +57,7 @@ struct ArchiveIndexer {
         ) else { return report }
 
         var seen = Set<String>()
-        for case let url as URL in walker where url.pathExtension.lowercased() == "md" {
+        for case let url as URL in walker where Self.isIndexable(url) {
             seen.insert(url.standardizedFileURL.path)
             do {
                 try indexFile(url, force: force, report: &report)
@@ -83,7 +83,7 @@ struct ArchiveIndexer {
 
     /// Indexes one file, skipping it when nothing has changed.
     func indexFile(_ url: URL, force: Bool = false, report: inout Report) throws {
-        guard url.pathExtension.lowercased() == "md" else { throw Failure.notMarkdown(url.path) }
+        guard Self.isIndexable(url) else { throw Failure.notMarkdown(url.path) }
 
         let values = try url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let mtime = values.contentModificationDate?.timeIntervalSince1970 ?? 0
@@ -102,11 +102,20 @@ struct ArchiveIndexer {
         }
 
         let text = try String(contentsOf: url, encoding: .utf8)
-        let parsed = ConversationRenderer.parse(from: text)
+        var parsed = ConversationRenderer.parse(from: text)
+        // A file without role headings is still worth finding, as a whole.
+        let body = Frontmatter.stripping(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        if parsed.turns.isEmpty, !body.isEmpty {
+            parsed.turns = [Turn(role: .document, body: body)]
+        }
         let metadata = Self.metadata(from: text, parsed: parsed, mtime: mtime, size: size)
 
         try store.index(parsed: parsed, atPath: path, metadata: metadata)
         report.indexed += 1
+    }
+
+    static func isIndexable(_ url: URL) -> Bool {
+        ["md", "markdown", "txt"].contains(url.pathExtension.lowercased())
     }
 
     /// Reads what the frontmatter claims and tags the content.
