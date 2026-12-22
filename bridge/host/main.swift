@@ -51,7 +51,9 @@ func serve() {
 func respond(to payload: Data, handler: BridgeHandler) -> Data {
     do {
         let request = try NativeMessage.decode(payload, as: BridgeRequest.self)
-        return encode(handler.handle(request))
+        let response = handler.handle(request)
+        record(response)
+        return encode(response)
     } catch {
         // The id is recovered from the raw JSON so the extension can still match
         // the failure to its request rather than seeing a dead port, and the
@@ -59,6 +61,14 @@ func respond(to payload: Data, handler: BridgeHandler) -> Data {
         let id = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any])??["id"] as? String ?? "unknown"
         return encode(handler.handleUndecodable(payload, id: id, underlying: error))
     }
+}
+
+/// So the app's menu can show, and undo, what the browser saved.
+func record(_ response: BridgeResponse) {
+    // Set by the end-to-end test, whose files are not the user's.
+    guard ProcessInfo.processInfo.environment["CLIPBOARD_SAVER_NO_HISTORY"] == nil else { return }
+    guard response.ok, let result = response.result, let path = result.path, result.action != "unchanged" else { return }
+    RecentSaves.record(path, created: result.action == "writeNew" || result.action == "writeAlongside")
 }
 
 func encode(_ response: BridgeResponse) -> Data {

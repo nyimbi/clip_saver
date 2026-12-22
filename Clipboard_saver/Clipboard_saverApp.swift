@@ -28,6 +28,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
         registerAtLoginIfNeeded()
+        installMenuBar()
+    }
+
+    var statusItem: NSStatusItem?
+    var hotKey: HotKey?
+    private var searchWindow: NSWindow?
+    private var searchModel: SearchModel?
+
+    @objc func openSearch() {
+        showSearch(for: nil)
+    }
+
+    func showSearch(for query: String?) {
+        if searchWindow == nil {
+            let model = SearchModel()
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SearchView(model: model)))
+            window.title = "Search Saved Conversations"
+            window.isReleasedWhenClosed = false
+            searchModel = model
+            searchWindow = window
+        }
+        if let query { searchModel?.query = query }
+        searchModel?.refresh()
+        NSApp.activate()
+        searchWindow?.makeKeyAndOrderFront(nil)
     }
 
     /// Finder only lists this app's services while the provider process is
@@ -82,9 +107,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// framework method is not offered in the Services menu at all.
     @objc func saveToDesktop(_ pasteboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
         guard let desktop = desktopDirectory() else {
-            return finish(.failed("Could not locate the Desktop directory."), reveal: false, error)
+            return finish(.failed("Could not locate the Desktop directory."), error)
         }
-        saveInteractively(pasteboard: pasteboard, into: [desktop], reveal: false, error)
+        finish(saveInteractively(pasteboard: pasteboard, into: [desktop], reveal: false), error)
     }
 
     /// "Save Clipboard as Markdown" — right-clicked folder(s) or file(s).
@@ -98,12 +123,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !folders.isEmpty else {
             return finish(
                 .failed("Could not determine which folder to save into. Open a Finder window first."),
-                reveal: false, error
+                error
             )
         }
         // Clipboard content comes from the general pasteboard; the selection
         // pasteboard only carries the file URLs.
-        saveInteractively(pasteboard: .general, into: folders, reveal: true, error)
+        finish(saveInteractively(pasteboard: .general, into: folders, reveal: true), error)
     }
 
     /// "Save Clipboard as Markdown Here" — right-clicked the Finder
@@ -117,10 +142,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let folder = frontFinderDirectory() else {
             return finish(
                 .failed("Could not determine the Finder folder. Open a Finder window first."),
-                reveal: false, error
+                error
             )
         }
-        saveInteractively(pasteboard: .general, into: [folder], reveal: true, error)
+        finish(saveInteractively(pasteboard: .general, into: [folder], reveal: true), error)
     }
 
     /// "Search Archived Chats" — the Services menu, query taken from the
@@ -137,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         guard !query.isEmpty else {
-            return finish(.failed("Copy some words to search for, then run this service again."), reveal: false, error)
+            return finish(.failed("Copy some words to search for, then run this service again."), error)
         }
 
         let result = SearchService.search(query, folders: SearchService.searchedFolders())
@@ -151,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(markdown, forType: .string)
 
-        presentSearchResult(markdown, error: error)
+        showSearch(for: query)
     }
 
     /// Where a save should land.
@@ -173,53 +198,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The filename is offered pre-filled with the document's own title and
     /// stays fully editable. A save panel is modal here on purpose: the service
     /// must not return before it knows the outcome.
-    private func saveInteractively(
-        pasteboard: NSPasteboard,
-        into directories: [URL],
-        reveal: Bool,
-        _ error: AutoreleasingUnsafeMutablePointer<NSString>
-    ) {
+    func saveInteractively(pasteboard: NSPasteboard, into directories: [URL], reveal: Bool) -> SaveOutcome {
         let export = MarkdownExporter.export(from: pasteboard)
-        if export.map({ ImageAssets.isLoneImageLink($0.text) }) ?? true,
-           let png = ImageAssets.png(from: pasteboard) {
-            return saveImage(png, into: directories, reveal: reveal, error)
-        }
-        guard let export else {
-            return finish(.failed("The clipboard holds no text or picture."), reveal: false, error)
-        }
-        guard let first = directories.first else {
-            return finish(.failed("Could not determine where to save."), reveal: false, error)
-        }
+        let picture = export.map({ ImageAssets.isLoneImageLink($0.text) }) ?? true
+            ? ImageAssets.png(from: pasteboard) : nil
+        guard export != nil || picture != nil else { return .failed("The clipboard holds no text or picture.") }
+        guard let first = directories.first else { return .failed("Could not determine where to save.") }
 
-        let suggested = FilenameGenerator.make(
-            from: export.text,
-            fileExtension: export.source.fileExtension,
-            in: first
-        )
-        guard let chosen = askForFilename(suggesting: suggested, in: first) else {
-            // Cancelling is not an error: no alert, no file.
-            return finish(.cancelled, reveal: false, error)
+        let suggested: String
+        if picture != nil {
+            suggested = FilenameGenerator.resolveCollision(ImageAssets.filename(), in: first)
+        } else {
+            suggested = FilenameGenerator.make(
+                from: export?.text ?? "", fileExtension: export?.source.fileExtension ?? "md", in: first
+            )
         }
+        // Cancelling is not an error: no alert, no file.
+        guard let chosen = askForFilename(suggesting: suggested, in: first) else { return .cancelled }
 
         let targets = Self.directories(choosing: chosen, offered: directories)
-        finish(save(export: export, into: targets, name: chosen.lastPathComponent), reveal: reveal, error)
-    }
-
-    private func saveImage(
-        _ png: Data,
-        into directories: [URL],
-        reveal: Bool,
-        _ error: AutoreleasingUnsafeMutablePointer<NSString>
-    ) {
-        guard let first = directories.first else {
-            return finish(.failed("Could not determine where to save."), reveal: false, error)
+        let replaced = FileManager.default.fileExists(atPath: chosen.path)
+        let outcome: SaveOutcome
+        if let picture {
+            outcome = save(image: picture, into: targets, name: chosen.lastPathComponent)
+        } else if let export {
+            outcome = save(export: export, into: targets, name: chosen.lastPathComponent)
+        } else {
+            return .cancelled
         }
-        let suggested = FilenameGenerator.resolveCollision(ImageAssets.filename(), in: first)
-        guard let chosen = askForFilename(suggesting: suggested, in: first) else {
-            return finish(.cancelled, reveal: false, error)
+        if case .written(let urls) = outcome {
+            for (index, url) in urls.enumerated().reversed() {
+                RecentSaves.record(url.path, created: index > 0 || !replaced)
+            }
+            if reveal, let shown = urls.first { NSWorkspace.shared.activateFileViewerSelecting([shown]) }
         }
-        let targets = Self.directories(choosing: chosen, offered: directories)
-        finish(save(image: png, into: targets, name: chosen.lastPathComponent), reveal: reveal, error)
+        return outcome
     }
 
     /// Like `save(export:into:name:)`, for a picture.
@@ -449,46 +462,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Reporting
 
-    /// Offers to keep the results as a file.
-    private func presentSearchResult(_ markdown: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
-        let panel = NSSavePanel()
-        panel.canCreateDirectories = true
-        panel.title = "Archived Chats"
-        panel.prompt = "Copy"
-        panel.message = "Results are on the clipboard."
-        panel.nameFieldStringValue = "Archived Chats.md"
-        panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-
-        NSApp.activate()
-        if panel.runModal() == .OK {
-            let target = panel.url ?? panel.directoryURL?
-                .appendingPathComponent(panel.nameFieldStringValue)
-            if let target {
-                try? markdown.write(to: target, atomically: true, encoding: .utf8)
-                finish(.written([target]), reveal: false, error)
-                return
-            }
-        }
-        // A cancelled panel is not an error: the clipboard already holds the
-        // answer, which is the part the user came for.
-        finish(.cancelled, reveal: false, error)
-    }
-
     /// A non-nil `error` makes macOS show the message; a nil one lets the
     /// service complete silently.
-    private func finish(
-        _ outcome: SaveOutcome,
-        reveal: Bool,
-        _ error: AutoreleasingUnsafeMutablePointer<NSString>
-    ) {
-        switch outcome {
-        case .written(let urls):
-            if reveal, let first = urls.first {
-                NSWorkspace.shared.activateFileViewerSelecting([first])
-            }
-        case .cancelled:
-            break
-        case .failed(let message):
+    private func finish(_ outcome: SaveOutcome, _ error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        if case .failed(let message) = outcome {
             error.pointee = message as NSString
         }
     }

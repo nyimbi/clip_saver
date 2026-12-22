@@ -183,6 +183,35 @@ final class HardeningTests: XCTestCase {
         XCTAssertEqual(urls.map(\.lastPathComponent), ["a.png"])
     }
 
+    func testOnlyASaveThatMadeAFileCanBeUndone() throws {
+        let defaults = suite()
+        try write("x", "made.md")
+        let path = folder.appendingPathComponent("made.md").path
+        RecentSaves.record(path, created: false, defaults: defaults)
+        XCTAssertNil(RecentSaves.undoable(defaults: defaults))
+        RecentSaves.record(path, created: true, defaults: defaults)
+        XCTAssertEqual(RecentSaves.load(defaults: defaults).count, 1)
+        try RecentSaves.undo(defaults: defaults)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+        XCTAssertTrue(RecentSaves.load(defaults: defaults).isEmpty)
+    }
+
+    func testSearchFiltersAndPreview() throws {
+        try write("---\nplatform: Claude\n---\n\n## User\n\nheron\n\n## Assistant\n\n```swift\nheron\n```\n", "c.md")
+        try write("---\nplatform: ChatGPT\n---\n\n## User\n\nheron\n", "g.md")
+        let store = try ArchiveStore(inMemory: true)
+        try ArchiveIndexer(store: store).indexFolder(folder)
+        XCTAssertEqual(try store.platforms(), ["ChatGPT", "Claude"])
+        XCTAssertEqual(try store.search("heron", platform: "ChatGPT").count, 1)
+        XCTAssertEqual(try store.search("heron", tag: "swift").count, 2)
+        XCTAssertEqual(try store.search("heron", since: Date().addingTimeInterval(60)).count, 0)
+        let model = SearchModel(store: store)
+        model.platform = "ChatGPT"
+        model.query = "heron"
+        model.selection = 0
+        XCTAssertTrue(model.preview.contains("▶ User"))
+    }
+
     func testAnEmptyLogFileAcceptsASave() throws {
         try write("", "log.md")
         let url = folder.appendingPathComponent("log.md")

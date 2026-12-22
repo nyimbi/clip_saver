@@ -97,7 +97,7 @@ export async function saveThroughHost(destination, conversation = conversationFr
 	if (!existsSync(hostBinary)) {
 		throw new Error(`no host binary at ${hostBinary}; run bridge/host/build.sh first`);
 	}
-	const host = spawn(hostBinary);
+	const host = spawn(hostBinary, [], { env: { ...process.env, CLIPBOARD_SAVER_NO_HISTORY: '1' } });
 	const responses = readResponses(host.stdout);
 
 	host.stdin.write(frame({

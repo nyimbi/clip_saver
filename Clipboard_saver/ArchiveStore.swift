@@ -278,8 +278,29 @@ struct ArchiveStore {
     /// Results are at turn granularity, which is the reason for indexing
     /// messages rather than documents: a 400-turn conversation that matched on
     /// one message should not return the other 399.
-    func search(_ query: String, limit: Int = 50) throws -> [SearchHit] {
+    func search(
+        _ query: String,
+        limit: Int = 50,
+        platform: String? = nil,
+        tag: String? = nil,
+        since: Date? = nil
+    ) throws -> [SearchHit] {
         let expression = try FTSQuery(raw: query)
+        var filters = ""
+        var parameters: [SQLValue] = [.text(expression.raw)]
+        if let platform {
+            filters += " AND d.platform = ?"
+            parameters.append(.text(platform))
+        }
+        if let tag {
+            filters += " AND d.id IN (SELECT document_id FROM tags WHERE tag = ?)"
+            parameters.append(.text(tag))
+        }
+        if let since {
+            filters += " AND d.mtime >= ?"
+            parameters.append(.real(since.timeIntervalSince1970))
+        }
+        parameters.append(.integer(limit))
         return try database.query(
             """
             SELECT d.path, d.title, d.platform, m.turn, m.role, m.body,
@@ -288,11 +309,11 @@ struct ArchiveStore {
             FROM messages_fts
             JOIN messages  m ON m.id = messages_fts.rowid
             JOIN documents d ON d.id = m.document_id
-            WHERE messages_fts MATCH ?
+            WHERE messages_fts MATCH ?\(filters)
             ORDER BY score
             LIMIT ?
             """,
-            [.text(expression.raw), .integer(limit)]
+            parameters
         ) {
             SearchHit(
                 path: $0.string(0) ?? "",
@@ -304,6 +325,21 @@ struct ArchiveStore {
                 score: $0.double(7)
             )
         }
+    }
+
+    func platforms() throws -> [String] {
+        try database.query("SELECT DISTINCT platform FROM documents WHERE platform != '' ORDER BY platform") { $0.string(0) ?? "" }
+    }
+
+    func allTags() throws -> [String] {
+        try database.query("SELECT DISTINCT tag FROM tags ORDER BY tag") { $0.string(0) ?? "" }
+    }
+
+    func message(atPath path: String, turn: Int) throws -> (role: String, body: String)? {
+        try database.query(
+            "SELECT m.role, m.body FROM messages m JOIN documents d ON d.id = m.document_id WHERE d.path = ? AND m.turn = ?",
+            [.text(path), .integer(turn)]
+        ) { (role: $0.string(0) ?? "", body: $0.string(1) ?? "") }.first
     }
 
     /// Paths grouped by fingerprint, so the caller can find the same

@@ -65,27 +65,9 @@ enum SearchService {
 
         do {
             let store = try ArchiveStore()
-            let indexer = ArchiveIndexer(store: store)
-
-            // Files deleted from a folder that is no longer configured are
-            // never walked again, so they are dropped here.
+            result.scannedFolder = folders.last { FileManager.default.fileExists(atPath: $0.path) }
             if refresh {
-                for path in try store.allPaths() where !FileManager.default.fileExists(atPath: path) {
-                    try store.removeDocument(atPath: path)
-                }
-            }
-
-            for folder in folders {
-                guard FileManager.default.fileExists(atPath: folder.path) else { continue }
-                result.scannedFolder = folder
-                var isDirectory: ObjCBool = false
-                _ = FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory)
-                if refresh, isDirectory.boolValue {
-                    _ = try indexer.indexFolder(folder)
-                } else if refresh {
-                    var report = ArchiveIndexer.Report()
-                    try indexer.indexFile(folder, report: &report)
-                }
+                try Self.refresh(store, folders: folders)
             }
 
             result.totalDocuments = try store.documentCount()
@@ -96,6 +78,27 @@ enum SearchService {
         }
 
         return result
+    }
+
+    /// Brings the index up to date with the files under `folders`.
+    static func refresh(_ store: ArchiveStore, folders: [URL]) throws {
+        // Files deleted from a folder that is no longer configured are never
+        // walked again, so they are dropped here.
+        for path in try store.allPaths() where !FileManager.default.fileExists(atPath: path) {
+            try store.removeDocument(atPath: path)
+        }
+
+        let indexer = ArchiveIndexer(store: store)
+        for folder in folders {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory) else { continue }
+            if isDirectory.boolValue {
+                _ = try indexer.indexFolder(folder)
+            } else {
+                var report = ArchiveIndexer.Report()
+                try indexer.indexFile(folder, report: &report)
+            }
+        }
     }
 
     /// The folders to search, from user defaults.
