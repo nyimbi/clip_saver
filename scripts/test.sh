@@ -117,4 +117,7 @@ if [ "${BRIDGE:-1}" = "1" ]; then
 	fi
 fi
 
+echo "--- quick actions"
+./quickactions/test.sh
+
 echo "ok"
