@@ -487,7 +487,12 @@ function scrollingConversation(totalMessages, { pageHeight = 600, clientHeight =
 	return { dom, doc, main };
 }
 
-test('the bundled harvester scrolls and collects a long conversation', async () => {
+test('the bundled harvester scrolls and collects a long conversation', async (t) => {
+	// The fake timers do not hold the event loop open, and Node 22 cancels a
+	// test whose promise is pending on an empty loop.
+	const alive = setInterval(() => {}, 1000);
+	t.after(() => clearInterval(alive));
+
 	// The tests above only ever read one window. This is the actual work: a
 	// forty-message thread that exists in full but is mounted three at a time.
 	// If the bundle wired the viewport or the adapter up wrong, this is where it
