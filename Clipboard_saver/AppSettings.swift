@@ -9,7 +9,12 @@ enum AppSettings {
     static let suiteName = "datacraft.Clipboard-saver.shared"
     static let foldersKey = "archiveFolders"
 
+    /// True inside the test host. Tests must never read or write the user's
+    /// settings, recent saves or search index.
+    static let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     static var defaults: UserDefaults {
+        if isTesting { return UserDefaults(suiteName: "datacraft.Clipboard-saver.tests") ?? .standard }
         let shared = UserDefaults(suiteName: suiteName) ?? .standard
         migrate(from: .standard, to: shared)
         return shared

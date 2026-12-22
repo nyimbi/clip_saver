@@ -269,3 +269,15 @@ final class HardeningTests: XCTestCase {
         XCTAssertEqual(URL(fileURLWithPath: result.path ?? "").lastPathComponent, "log.md")
     }
 }
+
+final class TestIsolationTests: XCTestCase {
+
+	func testTheTestHostDoesNotTouchTheUsersSettingsOrIndex() throws {
+		XCTAssertTrue(AppSettings.isTesting)
+		let key = "isolationProbe"
+		AppSettings.defaults.set(true, forKey: key)
+		addTeardownBlock { AppSettings.defaults.removeObject(forKey: key) }
+		XCTAssertNil(UserDefaults(suiteName: AppSettings.suiteName)?.object(forKey: key))
+		XCTAssertTrue(try ArchiveStore.defaultURL().path.contains("Clipboard_saver-tests"))
+	}
+}

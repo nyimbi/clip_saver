@@ -30,7 +30,7 @@ struct ArchiveStore {
             appropriateFor: nil,
             create: true
         )
-        let directory = base.appendingPathComponent("Clipboard_saver", isDirectory: true)
+        let directory = base.appendingPathComponent(AppSettings.isTesting ? "Clipboard_saver-tests" : "Clipboard_saver", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("archive.db")
     }
