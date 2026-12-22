@@ -26,7 +26,7 @@ into two malformed messages and the host has to guess.
 | Max message | 512 MiB | Chrome's own ceiling. A 1,077-turn conversation plus inline images is the worst realistic case; the fixed 1 MiB cap that an earlier version of a competitor used was exceeded by a real conversation and the rejection then surfaced as a `TypeError` in the content script. |
 | Max attachments | 20 | Bounds worker memory on a single save. |
 | Max single image | 14 MiB | ~10 MB of binary plus base64 overhead. |
-| Max total image payload | 48 MiB | Independent of the per-image and per-count caps — 20 × 14 MiB would otherwise let one message reach ~280 MiB. |
+| Max total image payload | 48 MiB | Independent of the per-image and per-count caps, 20 × 14 MiB would otherwise let one message reach ~280 MiB. |
 
 ## Requests
 
@@ -128,7 +128,7 @@ the user's filesystem access. Two rules follow:
    is a truncated capture written as if it were whole.
 
 The app makes no network connections. The extension's permission set is
-inspectable by the user, and that is the whole of the privacy story — it has to
+inspectable by the user, and that is the whole of the privacy story, it has to
 be verifiable rather than promised, because the data is a complete record of
 someone's private conversations with an AI.
 
@@ -139,7 +139,7 @@ Timestamps are **ISO-8601 strings** in UTC, e.g. `2026-01-01T12:00:00Z`.
 
 This is not Swift's default. `JSONEncoder` writes a `Date` as a `Double` of
 seconds since the 2001 reference date, which is unambiguous to Swift and to
-nothing else: a sender has to know the reference date in order to subtract it,
+nothing else: a sender has to know the reference date to subtract it,
 and a person reading a captured payload has to recognise it at all.
 
 `conversation.extractedAt` is the one timestamp on the wire. It is optional in

@@ -43,9 +43,9 @@ extension ID, which does not exist until the extension is loaded.
 (cd bridge && node build.mjs)
 ```
 
-- **Chrome / Brave / Edge / Arc** — `chrome://extensions`, enable Developer mode,
+- **Chrome / Brave / Edge / Arc**, `chrome://extensions`, enable Developer mode,
   "Load unpacked", choose `bridge/extension`.
-- **Firefox** — `about:debugging#/runtime/this-firefox`, "Load Temporary Add-on",
+- **Firefox**, `about:debugging#/runtime/this-firefox`, "Load Temporary Add-on",
   choose `bridge/extension/manifest.json`.
 
 ## 3. Finish the host installation
@@ -74,14 +74,14 @@ serialise them.
 
 The selectors in `src/adapters.js` are **unverified against live sites**. The
 fixtures under `test/fixtures/` are hand-written from the structure the adapters
-document, so they verify the adapters' *contract* — role mapping, key
+document, so they verify the adapters' *contract*, role mapping, key
 extraction, ordering, title handling, and the confidence reported when a page
-does not match — and nothing more. A fixture written from a guess would encode
+does not match, and nothing more. A fixture written from a guess would encode
 the guess and then pass by confirming it.
 
 Fetching a logged-out page does not settle it either. `claude.ai` and
 `chatgpt.com` return 403 to a plain request, and `gemini.google.com` returns a
-login wall — no conversation in the HTML, so every selector comes back empty
+login wall, no conversation in the HTML, so every selector comes back empty
 whether it is right or wrong. Only a page saved from a signed-in conversation
 can answer the question.
 
@@ -89,7 +89,7 @@ can answer the question.
 
 1. Open a conversation with several exchanges, and scroll so a few are visible.
 2. Save the page: `Cmd+S`, or DevTools → the ⋮ menu → "Save all as…". Prefer
-   "Webpage, HTML only" — a single file, which is what the checker reads.
+   "Webpage, HTML only", a single file, which is what the checker reads.
 3. Run the checker against it:
 
    ```sh
@@ -110,6 +110,6 @@ re-run the checker.
 
 `activeTab`, `contextMenus`, `nativeMessaging`, `storage`, `scripting`, plus host
 access for the three supported sites. There is no permission for any other origin
-and no network permission at all — the extension reads the page it is on and hands
+and no network permission at all, the extension reads the page it is on and hands
 it to the app. A conversation is exactly the kind of data people will not hand to
 a third party, so that has to be checkable rather than claimed.

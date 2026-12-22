@@ -11,6 +11,7 @@ xcodebuild \
 	-scheme Clipboard_saver \
 	-destination 'platform=macOS' \
 	-derivedDataPath "$DERIVED" \
+	${XCODE_FLAGS:-} \
 	test >"$DERIVED/test.log" 2>&1 || {
 		rg -n "error:|failed|\*\* TEST" "$DERIVED/test.log" | head -40 || true
 		echo "test run failed; full log: $DERIVED/test.log" >&2
@@ -70,7 +71,7 @@ if [ "${BRIDGE:-1}" = "1" ]; then
 	echo "--- shell scripts"
 	# Syntax only. These install into /Applications and into browser profile
 	# directories, so nothing here runs them.
-	for script in bridge/host/build.sh bridge/host/install.sh bridge/host/doctor.sh; do
+	for script in scripts/install.sh bridge/host/build.sh bridge/host/install.sh bridge/host/doctor.sh; do
 		bash -n "$script" || exit 1
 	done
 	echo "the shell scripts parse"

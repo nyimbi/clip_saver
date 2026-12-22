@@ -1,15 +1,15 @@
 # Clipboard Saver
 
-A macOS app that turns the clipboard into a file, from the Finder context menu.
+A macOS app that turns the clipboard into a file: from the Finder context menu,
+a menu bar icon, a keyboard shortcut or a browser extension.
 
 Right-click anywhere in a Finder window, pick **Save Clipboard as Markdown
 Here**, and the clipboard is written to that folder as Markdown. The filename is
 offered in a save panel, pre-filled from the document's own heading, and you can
-edit it before saving.
+edit it or choose another folder before saving.
 
-There is no window, no menu bar and no Dock icon. The app exists only to serve
-the Services menu, which is why it is an `LSUIElement` agent that terminates
-after each save.
+The app has no Dock icon. It stays running as a login item and lives in the menu
+bar.
 
 ---
 
@@ -26,17 +26,16 @@ after each save.
 
 ```sh
 git clone https://github.com/nyimbi/clip_saver.git
-cd clip_saver/Clipboard_saver          # the Xcode project lives one level down
-xcodebuild -project Clipboard_saver.xcodeproj \
-           -scheme Clipboard_saver \
-           -configuration Release \
-           -destination 'platform=macOS' build
-cp -R <path>/Build/Products/Release/Clipboard_saver.app /Applications/
-open /Applications/Clipboard_saver.app   # once, so it registers itself
+cd clip_saver
+(cd bridge && npm ci && node build.mjs)
+./scripts/install.sh                     # or: ./scripts/install.sh <extension id>
 ```
 
-The first launch registers the app as a login item. **This step matters** — see
-[Why it silently did nothing](#why-it-silently-did-nothing).
+This builds the app, the browser host and the Finder Quick Actions and installs
+them. The app it replaces is moved to
+`~/Library/Application Support/Clipboard_saver/app-backups/`. For the browser,
+load `bridge/extension` as an unpacked extension in `chrome://extensions` and
+pass its ID to the script once.
 
 ## Use
 
@@ -50,7 +49,7 @@ these are verified working:
 | A file | Save Clipboard as Markdown | Alongside the file |
 
 A fourth service, **Save Clipboard to File** (saves to the Desktop), is declared
-and its code path is correct, but **a stock macOS never offers it** — see
+and its code path is correct, but **a stock macOS never offers it**, see
 [Known limitations](#known-limitations).
 
 The two Finder items are not duplicates. A background right-click puts no file
@@ -59,9 +58,36 @@ URL on the pasteboard, so the folder service is not offered there at all; the
 
 Writing never overwrites an existing file. A colliding name gets a ` (n)`
 suffix, and the first directory you see keeps the name you confirmed in the
-panel even if that means replacing a file — subsequent directories are
+panel even if that means replacing a file, subsequent directories are
 collision-resolved so a multi-folder save can never silently destroy a second
 file.
+
+## Menu bar, shortcut and search
+
+| Menu item | What it does |
+|---|---|
+| Save Clipboard… (Control-Option-Command-S) | Saves to your default destination, or the Desktop |
+| Search Archive… | Searches saved conversations, filtered by platform, tag or when the file changed |
+| Recent saves | Opens one of the last ten |
+| Undo Last Save | Moves the last new file to the Trash. Not offered after a save that added to or replaced a file |
+| Import Chat Export… | Imports a ChatGPT or Claude data export (`.zip` or `conversations.json`) |
+| Settings… | Save destinations and extra search folders |
+
+The search window shows the matching message with the one either side of it.
+"Open File" opens the file at the top; it cannot jump to the message.
+
+A clipboard that holds only a picture is saved as a PNG. Images embedded in a
+document are written to an `assets/` folder beside it.
+
+## Destinations
+
+The first destination in Settings is where browser and menu bar saves go. Each
+one is "one file each", "daily note" or "one growing file". With none set, saves
+go to `~/Documents/Conversations`, which has to exist.
+
+Saving a conversation again updates its file. If a reply was regenerated, the
+file is rewritten and the previous text is kept in `.history/`. A file you edited
+by hand is never rewritten; the new copy is written beside it.
 
 ## When a save does nothing
 
@@ -71,7 +97,7 @@ file.
 
 Four things have to line up before a save works, and from the extension's side
 they all look the same: the port opens, closes with nothing on it, and the user
-is told the app is not installed. The doctor checks each one and names it — the
+is told the app is not installed. The doctor checks each one and names it, the
 app, the assembled extension, the host binary, the manifest in each browser's own
 directory, and what Chrome's profile thinks of the extension. It changes nothing.
 
@@ -118,8 +144,8 @@ rather than implying a download that will 404.
 The app takes the richest representation available on the pasteboard:
 
 1. **Plain text that is already Markdown** wins outright, even when HTML is also
-   present. "Copy" from a Markdown-aware source — ChatGPT, a code editor, a
-   terminal — puts both on the clipboard, and re-deriving structure from that
+   present. "Copy" from a Markdown-aware source, ChatGPT, a code editor, a
+   terminal, puts both on the clipboard, and re-deriving structure from that
    HTML would only add risk.
 2. **HTML** is parsed structurally and converted (see below).
 3. **RTF** is converted by inspecting the style run.
@@ -137,14 +163,14 @@ tables, links, images, and inline bold/italic/code/strikethrough. Inline
 where other browsers emit semantic tags.
 
 Output is escaped so that source text cannot accidentally become Markdown
-structure — a literal `# heading` line comes out escaped as `\# heading`.
+structure, a literal `# heading` line comes out escaped as `\# heading`.
 
 ### RTF conversion
 
 RTF has no tag tree, so structure comes from the style run. The rule that makes
 this usable is that the *modal* font size is body text, and a heading must be
 both larger than the body and bold. Tab-delimited lines become tables, and
-bullets — which `NSAttributedString` pads with tabs — are found after the
+bullets, which `NSAttributedString` pads with tabs, are found after the
 leading whitespace.
 
 ## Architecture
@@ -157,14 +183,10 @@ RTFToMarkdown.swift       RTF   → Markdown   (fallback)
 FilenameGenerator.swift   heading → safe, unique filename
 ```
 
-All three services share one pipeline. The clipboard is read, converted, named,
-and written atomically; the service then reports the outcome and terminates.
-Filename resolution is split out into pure functions so it is testable without a
-window.
-
-`AppDelegate.save(into:)` and `save(export:into:name:)` return a `SaveOutcome`
-rather than terminating the process, which is what makes the whole pipeline
-testable in-process.
+The three Finder services share one pipeline: read the clipboard, convert, ask
+for a name, write. The conversation code (`ConversationSaver.swift` and
+`IncrementalSave.swift`) is shared with the browser host, `ArchiveStore.swift`
+holds the search index, and the window and menu code lives in `UI/`.
 
 ## Testing
 
@@ -172,8 +194,8 @@ testable in-process.
 ./scripts/test.sh
 ```
 
-**462 Swift tests, 128 bridge tests, 0 failures**, plus a compiled-host
-end-to-end run and a real Chrome package.
+The script runs the Swift and bridge tests, a compiled-host end-to-end run, a
+Chrome package and the Quick Action tests. GitHub Actions runs it on every push.
 
 The bridge is in the same script on purpose. Three defects reached `main` with
 every test green, and all three lived on a boundary that nothing crossed:
@@ -182,7 +204,7 @@ every test green, and all three lived on a boundary that nothing crossed:
   were added to the app over time and never added to it, so the host stopped
   compiling once the renderer started using `HTMLToMarkdown`. The Xcode project
   globs the directory and the Swift tests build through Xcode, so only the build
-  script read the stale copy — and nothing built the host.
+  script read the stale copy, and nothing built the host.
 - The extension never sent `conversation.extractedAt`, which the model required.
   Every real save was refused. The Swift tests build a `BridgeRequest` in Swift;
   the JavaScript tests never see Swift.
@@ -190,7 +212,7 @@ every test green, and all three lived on a boundary that nothing crossed:
   message silently dropped its reasoning, tool calls and attachments.
 
 `scripts/test.sh` now runs the bridge unit tests, builds the host, and drives the
-whole path — extension source, native framing, compiled host, the saved file —
+whole path, extension source, native framing, compiled host, the saved file,
 with the payload coming out of the real extractor, so it cannot drift from what
 the extension actually sends. A second save is asserted to change nothing. Set
 `BRIDGE=0` to skip it when node is unavailable.
@@ -210,29 +232,15 @@ The wrapper is not decoration. The scheme is shared and committed at
 `Clipboard_saver.xcodeproj/xcshareddata/xcschemes/Clipboard_saver.xcscheme`
 with both test targets wired in. Without it Xcode auto-generates a scheme that
 lists only the UI-test bundle, so `xcodebuild test` reports `** TEST SUCCEEDED **`
-after running **4** tests — a green result that silently excludes 150. The script
+after running **4** tests, a green result that silently excludes 150. The script
 reads the executed count out of the `.xcresult` and fails if it is zero or below a
 floor, so a vacuous pass cannot be mistaken for a pass. `MIN_TESTS` overrides the
 floor (default 150).
 
-| Suite | Tests | Covers |
-|---|--:|---|
-| `BridgeAttachmentTests` | 2 | The exact payload the extension sends, decoded as the host decodes it |
-| `HTMLToMarkdownTests` | 64 | Structure preservation, escaping, hostile input, throughput |
-| `FilenameGeneratorTests` | 15 | Title extraction, sanitising, collisions |
-| `SavePipelineTests` | 18 | Pasteboard → file on disk, destination resolution, failures |
-| `ServiceContractTests` | 13 | `Info.plist` ↔ selector contract |
-| `ChosenFilenameTests` | 17 | The name confirmed in the save panel |
-| `RTFToMarkdownTests` | 13 | Style-based conversion |
-| `MarkdownExporterTests` | 10 | Representation choice, Markdown detection |
-| `AttachmentTests` | 16 | Reference rendering, exact sizes, hostile filenames, the wire |
-| `ConversationModelTests` | 24 | Absent fields, format, sanitising |
-| UI tests | 2 | The agent launches, stays up, and quits -- twice |
-
 `ServiceContractTests` deserves a note. macOS dispatches a service by looking up
 its `NSMessage` string on the services-provider object, and enumerates the menu
 from the bundle's `CFBundleIdentifier`. A missing identifier or a selector that
-does not exist produces **no build error and no runtime error** — the menu item
+does not exist produces **no build error and no runtime error**, the menu item
 simply never appears or does nothing. Every one of those links is asserted.
 
 ## Performance
@@ -251,8 +259,8 @@ build):
 
 Adversarial inputs stay linear too: 200k unclosed `<div>` tags parse in 20 ms,
 100k unbalanced close tags in 18 ms, a 1000-column table row in 2.1 ms. A test
-asserts that a 63 KB document converts in under 5 seconds — roughly two orders
-of magnitude of headroom over the real 15 ms — which fails loudly if anything
+asserts that a 63 KB document converts in under 5 seconds, roughly two orders
+of magnitude of headroom over the real 15 ms, which fails loudly if anything
 super-linear is reintroduced.
 
 ## Robustness
@@ -270,7 +278,7 @@ hostile input. Two classes of bug were found and fixed by fuzzing it:
   body. The parser now rewinds and salvages the text.
 - **A save silently dropped when the typed name was all illegal characters.**
   Typing `///` into the save panel and pressing Save sanitised to nothing, which
-  was reported as a cancellation — so nothing happened and nothing was said. It
+  was reported as a cancellation, so nothing happened and nothing was said. It
   now falls back to the suggested name.
 - **One malformed entry discarded an entire legacy pasteboard list.** The
   fallback read `NSFilenamesPboardType` with an `as? [String]` cast, so a single
@@ -288,7 +296,7 @@ because each one is invisible in code review:
 2. **A stale build shadowed the fix.** `/Applications` outranks
    `~/Applications` for service resolution, and the copy there was months old
    and equally broken.
-3. **The tests did not compile**, so nothing had ever been verified — and over
+3. **The tests did not compile**, so nothing had ever been verified, and over
    half of them asserted on a method with no call site.
 4. **The converter destroyed the document.** It round-tripped HTML through
    `NSAttributedString` and re-derived structure from font metrics. That
@@ -308,24 +316,19 @@ because each one is invisible in code review:
 - **The app sandbox is disabled.** Writing to arbitrary folders and sending
   AppleEvents to Finder both require it, and there is no useful sandbox profile
   for a file-writing utility.
-- **"Save Clipboard to File" is not offered on a stock macOS.** The service is
-  declared and correct, but macOS only surfaces services from third-party apps
-  in an application's Services menu if they appear in
-  `/System/Library/CoreServices/com.apple.NSServicesRestrictions.plist`. That
-  list is SIP-protected system state containing 58 allowlisted Apple bundles;
-  `datacraft.Clipboard-saver` is not among them and cannot be added by the app.
-  Confirmed empirically: the entry is absent from TextEdit's Services menu
-  while allowlisted services (`Activity Monitor`, `File Activity`, …) are
-  present, and it is absent from the Finder context menu too. It is kept
-  because it costs nothing and works wherever the app is allowlisted, but it
-  should not be relied on. The Finder context menu is the working path.
+- **"Save Clipboard to File" is not offered on a stock macOS.** macOS only shows
+  third-party services from a protected allow list in application Services
+  menus. Use the menu bar item or the shortcut.
 - **`saveToFolder` has not been isolated in a GUI run.** It is exercised by unit
   tests and appears in the real context menu, but the right-click-a-folder case
   was not driven end to end. The background (`saveHere`) path was.
-- **Two generations of this tool are not in this repository.** A dead
-  35-line Python prototype and a 450-line zsh Quick Action live one directory
-  above the repo root. The Quick Action works but behaves differently — no HTML
-  conversion, it appends to `.md` files, and it has no save panel.
+- **The site adapters have not been checked against live pages.** They are tested
+  on hand-written fixtures. Save a signed-in conversation page, run
+  `node bridge/verify-page.js <page.html> <url>`, and if you want it as a test,
+  `node bridge/sanitise.mjs <page.html>` replaces its text before you commit it.
+- **The importer has not been run on a real export.** It follows the two export
+  formats as documented by their structure in tests.
+- **The keyboard shortcut is fixed.**
 - **The `NSFilenamesPboardType` fallback cannot be tested.** That pasteboard
   type cannot be synthesised, so the branch that reads it is defensive and
   unverified.
@@ -334,7 +337,7 @@ because each one is invisible in code review:
 
 ```
 Clipboard_saver.xcodeproj      Xcode project (objectVersion 77, synchronized folders)
-  xcshareddata/xcschemes/     Committed scheme — both test targets, Debug
+  xcshareddata/xcschemes/     Committed scheme, both test targets, Debug
 Clipboard_saver/
   Clipboard_saverApp.swift     Services entry points, save pipeline
   MarkdownExporter.swift       Representation choice
@@ -345,9 +348,10 @@ Clipboard_saver/
   Clipboard_saver.entitlements Sandbox off
   Assets.xcassets/
     AppIcon.appiconset         10 sizes, 1x and 2x, distinct per slot
-Clipboard_saverTests/          150 unit tests
+Clipboard_saverTests/          Unit tests
 Clipboard_saverUITests/        Launch smoke test
 scripts/test.sh                Runs the suite and fails on a vacuous pass
+scripts/install.sh             Builds and installs everything
 scripts/make-icon.swift        Regenerates the icon artwork
 bridge/                        Browser extension and native messaging host
   src/adapters.js              Per-platform extraction

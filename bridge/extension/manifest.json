@@ -1,7 +1,7 @@
 {
 	"manifest_version": 3,
 	"name": "Clipboard Saver",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Save an AI conversation or a web page to Markdown, through the Clipboard Saver app.",
 	"permissions": [
 		"activeTab",

@@ -1,4 +1,4 @@
-# Browser chat archiving — plan
+# Browser chat archiving, plan
 
 The gap: AI chat UIs live in the browser, hold real work, and mostly cannot be
 saved to a file. The clipboard service here already converts rich content to
@@ -17,54 +17,54 @@ this gets half-built.
 | **Bridge** (new) | Swift + JS | Chrome/Safari/Firefox stores | native messaging host, extraction, adapters |
 | **Archive** (new) | Swift + SQLite | inside Core | index, dedup, search, incremental save |
 
-## Phase 0 — Foundation (no browser dependency)
+## Phase 0, Foundation (no browser dependency)
 
 Everything in Phase 0 is testable without a browser, a network, or a store
 account. If the plan is going to slip, it should slip at Phase 1, where the
 external dependencies are unavoidable and visible.
 
-**0.1 Conversation model** — `Conversation`, `Turn`, `Role`, `Source`.
+**0.1 Conversation model**, `Conversation`, `Turn`, `Role`, `Source`.
 Platform-agnostic. Serialised to and from JSON so the bridge and the core can
 exchange it.
 
-**0.2 Frontmatter renderer** — YAML block with title, date, platform, model,
+**0.2 Frontmatter renderer**, YAML block with title, date, platform, model,
 url, turn count. Round-trip: the renderer must be able to *read* frontmatter it
 wrote, because the archive needs it for dedup and search without re-parsing the
 body.
 
-**0.3 Fingerprinting** — content hash over normalised turns, independent of
+**0.3 Fingerprinting**, content hash over normalised turns, independent of
 whitespace and timestamps. This is what makes dedup and incremental save
 possible. Getting this wrong silently corrupts archives, so it gets its own
 tests: same content reordered in time must collide; genuinely different content
 must not.
 
-**0.4 Incremental writer** — given an existing file and a new conversation,
+**0.4 Incremental writer**, given an existing file and a new conversation,
 decide: append, merge, replace, or write-new. Never destroys user edits made
 outside the tool. This is the single highest-value behaviour and the one most
 likely to eat data if implemented naively.
 
 Gate: `tests/ci` green, 153 existing tests still passing.
 
-## Phase 1 — Archive layer (SQLite, still no browser)
+## Phase 1, Archive layer (SQLite, still no browser)
 
 The retrieval gap is the moat, and it is also the part nobody else has. It
 works on files the user already has, whether they came from this tool, a
 competitor extension, or ChatGPT's ZIP.
 
-**1.1 Store** — SQLite at `~/Library/Application Support/Clipboard_saver/archive.db`.
+**1.1 Store**, SQLite at `~/Library/Application Support/Clipboard_saver/archive.db`.
 Tables: `documents` (path, title, platform, mtime, turn_count, fingerprint),
 `messages` (document, turn, role, body), `tags`.
 
-**1.2 FTS5 index** — index message bodies, not whole files, so search results
+**1.2 FTS5 index**, index message bodies, not whole files, so search results
 can point at a turn rather than a file.
 
-**1.3 Idempotent re-save** — a conversation saved four times is one file with
+**1.3 Idempotent re-save**, a conversation saved four times is one file with
 three links. Backed by 0.3.
 
-**1.4 Search service** — a Services-menu entry. Answers from the pasteboard, no
+**1.4 Search service**, a Services-menu entry. Answers from the pasteboard, no
 app launch, no browser. Makes the archive worth having.
 
-**1.5 Dedupe and tags** — content-derived tagging, and exact-duplicate
+**1.5 Dedupe and tags**, content-derived tagging, and exact-duplicate
 grouping. *Near*-duplicate collapsing is deliberately **not** built: it needs a
 similarity threshold, and a wrong merge destroys a conversation that exists
 nowhere else. Exact grouping is free because it is a fingerprint lookup, and it
@@ -75,22 +75,22 @@ not a default.
 Gate: FTS5 index rebuilds from disk, search returns turn-level hits, re-save is
 idempotent under test.
 
-## Phase 2 — Native messaging bridge
+## Phase 2, Native messaging bridge
 
-**2.1 Native host** — a small Swift executable registered at
+**2.1 Native host**, a small Swift executable registered at
 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/`. Length-
 prefixed framing per the Chrome protocol. It is a *separate binary* from the
 Services app, because the host must be launchable without a GUI session.
 
-**2.2 Extraction** — the shim. DOM in, `Conversation` JSON out. Deliberately
+**2.2 Extraction**, the shim. DOM in, `Conversation` JSON out. Deliberately
 dumb; the structural work happens in Core.
 
-**2.3 Adapters** — one per platform, each returning a confidence score. A
+**2.3 Adapters**, one per platform, each returning a confidence score. A
 confidence drop below threshold is a loud failure, never a quiet short file.
 Adapters declare which scroll strategy their platform needs, because the two
 platform families behave oppositely (see 2.4).
 
-**2.4 Auto-scroll** — the hardest part, and the part every exporter gets wrong.
+**2.4 Auto-scroll**, the hardest part, and the part every exporter gets wrong.
 
 Virtualised message lists mean the DOM holds only what is currently mounted.
 There are two distinct failure modes, requiring opposite strategies:
@@ -117,19 +117,19 @@ Three requirements, each learned by a competitor from a shipping bug:
    mid-scroll. Background-tab timer throttling (≥1s, ~10s after 5min hidden)
    makes any wall-clock budget unreliable anyway.
 3. **Stop-and-save with the truncation stated.** A timeout is not a failure, it
-   is a partial capture — and a partial capture must say so, in the file, per
+   is a partial capture, and a partial capture must say so, in the file, per
    feature 2.3.
 
 Gate: fixture-driven. Saved copies of real chat markup, committed, so adapter
 regressions are test failures rather than user bug reports.
 
-## Phase 3 — Distribution
+## Phase 3, Distribution
 
-**3.1 Extension packaging** — manifest, three store submissions, permission set
+**3.1 Extension packaging**, manifest, three store submissions, permission set
 limited to `activeTab` + `storage` (+ narrow host access where images are
 required).
 
-**3.2 Zero-network verification** — provable, not claimed. The app opens no
+**3.2 Zero-network verification**, provable, not claimed. The app opens no
 sockets; the extension's full permission set is inspectable.
 
 ## Risks
@@ -149,7 +149,7 @@ sockets; the extension's full permission set is inspectable.
 ## What is deliberately not here
 
 - No accounts, no sync, no server. Everything local. This is a constraint, not
-  an omission — a chat archive is exactly the kind of data people will not hand
+  an omission, a chat archive is exactly the kind of data people will not hand
   to a third party.
 - No PDF. The competitor set has it and it is a rendering product, not a
   conversion one.
@@ -159,28 +159,28 @@ sockets; the extension's full permission set is inspectable.
 
 | Phase | State |
 |---|---|
-| 0 — model, frontmatter, fingerprint, incremental save | done |
-| 1 — FTS5 index, search service, tags, dedup | done |
-| 2 — protocol, host, extension, adapters, harvester | done, except store submission |
-| 3 — store submission | needs your accounts |
+| 0, model, frontmatter, fingerprint, incremental save | done |
+| 1, FTS5 index, search service, tags, dedup | done |
+| 2, protocol, host, extension, adapters, harvester | done, except store submission |
+| 3, store submission | needs your accounts |
 
 ## Added after the plan was written
 
 None of these were in the original twenty, and each one cost more in edge cases
 than the feature it delivered.
 
-- **Daily notes and destination presets** — a note appended in place, a preset
+- **Daily notes and destination presets**, a note appended in place, a preset
   resolved to a folder, with a delimited section so a second save updates rather
   than duplicates.
-- **KaTeX and MathJax recovery** — an expression that survives the round trip is
+- **KaTeX and MathJax recovery**, an expression that survives the round trip is
   worth more than one that renders nicely once and is unreadable in the file.
-- **Selection-scoped capture** — save two messages out of forty, not forty out of
+- **Selection-scoped capture**, save two messages out of forty, not forty out of
   two.
-- **Generic page capture** — a chat has role markers and an article does not, so
+- **Generic page capture**, a chat has role markers and an article does not, so
   the hard part inverted: deciding which of ten thousand elements is the content.
   Scored on text density, paragraph count and link density, and a low score
   produces a file that says so rather than a confident capture of a sitemap.
-- **Attachment references** — recorded, never fetched. The app makes no network
+- **Attachment references**, recorded, never fetched. The app makes no network
   connections by design, and that is the reason the archive is worth keeping.
 
 ## The extension could not load at all
@@ -306,9 +306,9 @@ over a real pipe, and the harvester against 300 randomised configurations.
 
 **The adapter selectors are unverified against live sites.** The fixtures under
 `bridge/test/fixtures/` are hand-written from the structure the adapters
-document, so they verify the adapters' *contract* — role mapping, key
+document, so they verify the adapters' *contract*, role mapping, key
 extraction, ordering, title handling, and the confidence reported when a page
-does not match — and nothing about whether those selectors match Anthropic's or
+does not match, and nothing about whether those selectors match Anthropic's or
 OpenAI's current markup. A fixture written from a guess would encode the guess
 and then pass by confirming it, which is the same failure mode this project has
 been fixing all along.
@@ -320,3 +320,7 @@ markup is the evidence.
 
 Everything else in this plan is built and tested. This one needs a browser, an
 account, and a real conversation.
+
+## Hardening pass, 2026-12-22
+
+See [docs/hardening-spec.md](docs/hardening-spec.md).

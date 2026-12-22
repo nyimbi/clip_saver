@@ -77,6 +77,11 @@ cp "$HOST_SRC" "$HOST_IN_BUNDLE"
 chmod +x "$HOST_IN_BUNDLE"
 echo "installed $HOST_IN_BUNDLE"
 
+# Adding a file to a signed bundle breaks its seal, so sign both again.
+codesign --force --sign - "$HOST_IN_BUNDLE"
+codesign --force --sign - --preserve-metadata=entitlements,flags "$APP_BUNDLE"
+codesign --verify --strict "$APP_BUNDLE"
+
 if [ -z "$EXTENSION_ID" ]; then
 	echo "Skipped the manifests. Re-run with the extension ID once the extension is loaded."
 	exit 0
