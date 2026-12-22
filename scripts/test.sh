@@ -60,7 +60,7 @@ if [ "${BRIDGE:-1}" = "1" ]; then
 	}
 
 	echo "--- bridge unit tests"
-	(cd bridge && node --test test/)
+	(cd bridge && node --test test/*.test.js)
 
 	echo "--- assemble the extension"
 	# Built, not just tested. The packaged files are the ones Chrome runs, and

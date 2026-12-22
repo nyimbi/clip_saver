@@ -5,7 +5,7 @@
 	"type": "module",
 	"description": "Browser half of the Clipboard Saver bridge. The extension talks to the native app; all conversion and archiving happens there.",
 	"scripts": {
-		"test": "node --test test/"
+		"test": "node --test test/*.test.js"
 	},
 	"devDependencies": {
 		"jsdom": "^25.0.0"
