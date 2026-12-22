@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import UniformTypeIdentifiers
 
 extension AppDelegate: NSMenuDelegate {
 
@@ -37,6 +38,7 @@ extension AppDelegate: NSMenuDelegate {
         }
         add(menu, "Undo Last Save", #selector(undoLastSave)).isEnabled = RecentSaves.undoable() != nil
         menu.addItem(.separator())
+        add(menu, "Import Chat Export…", #selector(importExport))
         add(menu, "Settings…", #selector(showSettings))
         add(menu, "Quit Clipboard Saver", #selector(quit))
     }
@@ -55,6 +57,36 @@ extension AppDelegate: NSMenuDelegate {
         guard let folder = configured ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first else { return }
         if case .failed(let message) = saveInteractively(pasteboard: .general, into: [folder], reveal: false) {
             alert(message)
+        }
+    }
+
+    @objc private func importExport() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a ChatGPT or Claude export (.zip or conversations.json)."
+        panel.allowedContentTypes = [.zip, .json]
+        NSApp.activate()
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+
+        let target = NSOpenPanel()
+        target.message = "Choose the folder to import into."
+        target.prompt = "Import"
+        target.canChooseFiles = false
+        target.canChooseDirectories = true
+        target.canCreateDirectories = true
+        target.directoryURL = DestinationResolver.load().first.map { $0.resolved().directory }
+            ?? DestinationResolver.defaultDirectory()
+        guard target.runModal() == .OK, let folder = target.url else { return }
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let message: String
+            do {
+                let summary = try ChatImporter().run(ChatExport.load(file), into: folder)
+                message = "Added \(summary.added), updated \(summary.updated), "
+                    + "already present \(summary.unchanged), failed \(summary.failed)."
+            } catch {
+                message = error.localizedDescription
+            }
+            DispatchQueue.main.async { self?.alert(message) }
         }
     }
 

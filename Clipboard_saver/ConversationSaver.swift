@@ -48,6 +48,9 @@ struct ConversationSaver {
     /// settings.
     var defaults: UserDefaults = AppSettings.defaults
 
+    /// The date written into a new document; the moment of saving when absent.
+    var date: Date?
+
     /// Asks for a filename, returning `nil` when the user cancels. Absent when
     /// there is no way to ask (the browser's host has no window), in which case
     /// `ask` saves under the suggested name.
@@ -100,10 +103,23 @@ struct ConversationSaver {
             throw Failure.unwritable(directory.path)
         }
         switch destination {
-        case .separate: return try saveSeparate(conversation, into: directory, behaviour: behaviour)
+        case .separate:
+            let existing = existingFile(for: conversation, in: directory)
+            return try saveSeparate(conversation, into: directory, behaviour: behaviour, existing: existing)
         case .daily: return try saveDaily(conversation, into: directory)
         case .append(let url, _): return try saveAppending(conversation, into: url)
         }
+    }
+
+    /// Saves one conversation of an import, where the caller already knows
+    /// which file, if any, holds it.
+    func importOne(_ conversation: Conversation, into folder: URL, existing file: URL?) throws -> Result {
+        let (conversation, images) = Self.prepare(conversation)
+        try ImageAssets.write(images, in: folder)
+        let existing = file.flatMap { url in
+            (try? String(contentsOf: url, encoding: .utf8)).map { (url: url, text: $0) }
+        }
+        return try saveSeparate(conversation, into: folder, behaviour: .auto, existing: existing)
     }
 
     /// Puts the turns in the form they will have on disk, so that what is
@@ -131,16 +147,17 @@ struct ConversationSaver {
     private func saveSeparate(
         _ conversation: Conversation,
         into directory: URL,
-        behaviour: BridgeRequest.Behaviour
+        behaviour: BridgeRequest.Behaviour,
+        existing: (url: URL, text: String)?
     ) throws -> Result {
-        let existing = existingFile(for: conversation, in: directory)
         // A hand-edited file stops matching, because the edit is precisely what
         // the comparison looks at. So the decline has to be recorded here rather
         // than discovered later: the file is found, recognised as not-updatable,
         // and the save is reported as the deliberate `writeAlongside` it is.
         let action = IncrementalSave.decide(existing: existing?.text, incoming: conversation)
-        let document = IncrementalSave.apply(action, incoming: conversation, existing: existing?.text)
-            ?? ConversationRenderer.render(conversation)
+        let now = date ?? Date()
+        let document = IncrementalSave.apply(action, incoming: conversation, existing: existing?.text, now: now)
+            ?? ConversationRenderer.render(conversation, now: now)
 
         // Name the file the conversation already has, when there is one.
         //
@@ -170,9 +187,10 @@ struct ConversationSaver {
             }
         }
 
-        let target = action == .writeAlongside
-            ? FilenameGenerator.resolveCollision(name, in: directory)
-            : name
+        // Only the conversation's own file may be written over. Any other file
+        // of the same name belongs to something else.
+        let ownFile = existing != nil && action != .writeAlongside
+        let target = ownFile ? name : FilenameGenerator.resolveCollision(name, in: directory)
         let url = directory.appendingPathComponent(target)
 
         // Replacing turns rather than adding to them: keep what was there.

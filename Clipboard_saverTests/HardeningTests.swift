@@ -212,6 +212,50 @@ final class HardeningTests: XCTestCase {
         XCTAssertTrue(model.preview.contains("▶ User"))
     }
 
+    func testTwoConversationsWithOneTitleBothSurvive() throws {
+        let saver = ConversationSaver()
+        for question in ["about herons", "about wombats"] {
+            _ = try saver.save(conversation([Turn(role: .user, body: question)]), destination: folder.path, behaviour: .auto)
+        }
+        XCTAssertEqual(try markdownFiles().count, 2)
+    }
+
+    private let chatGPTExport = #"""
+    [{"title":"T","create_time":1700000000,"current_node":"c","conversation_id":"abc","mapping":{
+      "r":{"parent":null,"message":null},
+      "a":{"parent":"r","message":{"author":{"role":"user"},"content":{"content_type":"text","parts":["## User\nwhy"]}}},
+      "x":{"parent":"a","message":{"author":{"role":"assistant"},"content":{"content_type":"text","parts":["abandoned"]}}},
+      "c":{"parent":"a","message":{"author":{"role":"assistant"},"content":{"content_type":"text","parts":["kept"]}}}}}]
+    """#
+
+    func testImportingChatGPTTwiceAddsOnce() throws {
+        let conversations = try ChatExport.parse(Data(chatGPTExport.utf8))
+        XCTAssertEqual(conversations.first?.turns.map(\.body), ["## User\nwhy", "kept"])
+        let first = try ChatImporter().run(conversations, into: folder)
+        let second = try ChatImporter().run(conversations, into: folder)
+        XCTAssertEqual(first, ChatImporter.Summary(added: 1))
+        XCTAssertEqual(second, ChatImporter.Summary(unchanged: 1))
+        let text = try String(contentsOf: folder.appendingPathComponent(markdownFiles()[0]), encoding: .utf8)
+        XCTAssertTrue(text.contains("date: 2023-11-14") || text.contains("date: \"2023-11-14\""))
+    }
+
+    func testImportingAClaudeZip() throws {
+        try write(#"[{"uuid":"u","name":"N","created_at":"2024-05-01T10:00:00.000000Z","chat_messages":[{"sender":"human","text":"hi"},{"sender":"assistant","content":[{"type":"text","text":"hello"}]}]}]"#, "conversations.json")
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.currentDirectoryURL = folder
+        zip.arguments = ["-q", "export.zip", "conversations.json"]
+        try zip.run()
+        zip.waitUntilExit()
+        let conversations = try ChatExport.load(folder.appendingPathComponent("export.zip"))
+        XCTAssertEqual(conversations.first?.turns.map(\.body), ["hi", "hello"])
+        XCTAssertEqual(conversations.first?.source, .claude)
+    }
+
+    func testAnUnknownFileIsRefused() {
+        XCTAssertThrowsError(try ChatExport.parse(Data(#"[{"a":1}]"#.utf8)))
+    }
+
     func testAnEmptyLogFileAcceptsASave() throws {
         try write("", "log.md")
         let url = folder.appendingPathComponent("log.md")
