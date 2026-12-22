@@ -61,3 +61,18 @@ Round 2: item 3 needs a schema bump so existing indexes are rebuilt. Item 11
 cannot use the app's bundle id as a suite name. Item 18 conflicts with
 terminate-after-service, so that goes. Item 15 live verification needs the
 owner's signed-in pages and stays manual.
+
+## Changes made while building
+
+- Images go to a shared `assets/` folder, named by content hash.
+- Search filters by platform, tag and modification date.
+- A URL match also requires the same opening message.
+- Fixed, though not among the 20 items: `append` destinations never worked, two
+  conversations with the same title overwrote each other, and saving an HTML
+  capture again made a duplicate.
+- The installer re-signs the app after adding the browser host, which had been
+  breaking the signature.
+- Tests use their own settings suite and search index. They had been reading the
+  user's.
+- Not verified: the site adapters against live pages, the importer against a real
+  export, the global shortcut, and the search preview pane.
