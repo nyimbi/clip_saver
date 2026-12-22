@@ -179,8 +179,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reveal: Bool,
         _ error: AutoreleasingUnsafeMutablePointer<NSString>
     ) {
-        guard let export = MarkdownExporter.export(from: pasteboard) else {
-            return finish(.failed("The clipboard holds no text."), reveal: false, error)
+        let export = MarkdownExporter.export(from: pasteboard)
+        if export.map({ ImageAssets.isLoneImageLink($0.text) }) ?? true,
+           let png = ImageAssets.png(from: pasteboard) {
+            return saveImage(png, into: directories, reveal: reveal, error)
+        }
+        guard let export else {
+            return finish(.failed("The clipboard holds no text or picture."), reveal: false, error)
         }
         guard let first = directories.first else {
             return finish(.failed("Could not determine where to save."), reveal: false, error)
@@ -198,6 +203,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let targets = Self.directories(choosing: chosen, offered: directories)
         finish(save(export: export, into: targets, name: chosen.lastPathComponent), reveal: reveal, error)
+    }
+
+    private func saveImage(
+        _ png: Data,
+        into directories: [URL],
+        reveal: Bool,
+        _ error: AutoreleasingUnsafeMutablePointer<NSString>
+    ) {
+        guard let first = directories.first else {
+            return finish(.failed("Could not determine where to save."), reveal: false, error)
+        }
+        let suggested = FilenameGenerator.resolveCollision(ImageAssets.filename(), in: first)
+        guard let chosen = askForFilename(suggesting: suggested, in: first) else {
+            return finish(.cancelled, reveal: false, error)
+        }
+        let targets = Self.directories(choosing: chosen, offered: directories)
+        finish(save(image: png, into: targets, name: chosen.lastPathComponent), reveal: reveal, error)
+    }
+
+    /// Like `save(export:into:name:)`, for a picture.
+    func save(image: Data, into directories: [URL], name: String) -> SaveOutcome {
+        var written: [URL] = []
+        var failures: [String] = []
+        for (index, directory) in directories.enumerated() {
+            let target = index == 0 ? name : FilenameGenerator.resolveCollision(name, in: directory)
+            do {
+                let url = directory.appendingPathComponent(target)
+                try image.write(to: url, options: .atomic)
+                written.append(url)
+            } catch {
+                failures.append("\(directory.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        if failures.isEmpty { return .written(written) }
+        return .failed("Could not save:\n" + failures.joined(separator: "\n"))
     }
 
     /// Shows a save panel seeded with `suggested` in `directory`. Returns the
@@ -332,7 +372,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let fileURL = directory.appendingPathComponent(name)
-        try export.text.write(to: fileURL, atomically: true, encoding: .utf8)
+        let extracted = ImageAssets.extract(from: export.text)
+        try ImageAssets.write(extracted.files, in: directory)
+        try extracted.text.write(to: fileURL, atomically: true, encoding: .utf8)
         return fileURL
     }
 

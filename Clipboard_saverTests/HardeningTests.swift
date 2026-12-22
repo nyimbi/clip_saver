@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Clipboard_saver
 
@@ -113,6 +114,73 @@ final class HardeningTests: XCTestCase {
         saver.defaults = defaults
         let result = try saver.save(conversation(), destination: nil, behaviour: .auto)
         XCTAssertEqual(URL(fileURLWithPath: result.path ?? "").deletingLastPathComponent().lastPathComponent, folder.lastPathComponent)
+    }
+
+    private func page(_ answer: String, complete: Bool = true) -> Conversation {
+        Conversation(
+            title: "Thread", source: .claude, url: URL(string: "https://claude.ai/chat/1"),
+            turns: [Turn(role: .user, body: "q"), Turn(role: .assistant, body: answer)],
+            confidence: ExtractionConfidence(score: complete ? 1 : 0.4, complete: complete, strategy: .dom)
+        )
+    }
+
+    private func markdownFiles() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".md") }.sorted()
+    }
+
+    func testARegeneratedReplyRewritesAndKeepsTheOld() throws {
+        let saver = ConversationSaver()
+        _ = try saver.save(page("first answer"), destination: folder.path, behaviour: .auto)
+        let result = try saver.save(page("second answer"), destination: folder.path, behaviour: .auto)
+        XCTAssertEqual(result.action, "rewrite")
+        XCTAssertEqual(try markdownFiles().count, 1)
+        let history = folder.appendingPathComponent(".history")
+        let kept = try FileManager.default.contentsOfDirectory(atPath: history.path)
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertTrue(try String(contentsOf: history.appendingPathComponent(kept[0]), encoding: .utf8).contains("first answer"))
+    }
+
+    func testAnIncompleteCaptureNeverReplaces() throws {
+        let saver = ConversationSaver()
+        _ = try saver.save(page("first answer"), destination: folder.path, behaviour: .auto)
+        _ = try saver.save(page("partial", complete: false), destination: folder.path, behaviour: .auto)
+        XCTAssertEqual(try markdownFiles().count, 2)
+    }
+
+    func testAnHTMLCaptureSavedTwiceIsOneFile() throws {
+        let capture = Conversation(title: "Article", source: .webPage, turns: [
+            Turn(role: .user, body: "<h2>Head</h2><p>Body text</p>", format: .html),
+        ])
+        let saver = ConversationSaver()
+        _ = try saver.save(capture, destination: folder.path, behaviour: .auto)
+        let again = try saver.save(capture, destination: folder.path, behaviour: .auto)
+        XCTAssertEqual(again.action, "unchanged")
+        XCTAssertEqual(try markdownFiles().count, 1)
+    }
+
+    func testEmbeddedImagesBecomeFiles() throws {
+        let saver = ConversationSaver()
+        let conversation = conversation([Turn(role: .assistant, body: "![dot](data:image/png;base64,aGVsbG8=)")])
+        let result = try saver.save(conversation, destination: folder.path, behaviour: .auto)
+        let text = try String(contentsOfFile: result.path ?? "", encoding: .utf8)
+        XCTAssertFalse(text.contains("base64"))
+        let assets = try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("assets").path)
+        XCTAssertEqual(assets.count, 1)
+        XCTAssertTrue(text.contains("](assets/\(assets[0]))"))
+    }
+
+    func testAPictureOnTheClipboardIsSaved() {
+        XCTAssertTrue(ImageAssets.isLoneImageLink("![a](https://example.com/a.png)\n"))
+        XCTAssertFalse(ImageAssets.isLoneImageLink("see ![a](a.png)"))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setData(Data([1, 2, 3]), forType: .png)
+        XCTAssertEqual(ImageAssets.png(from: board), Data([1, 2, 3]))
+        guard case .written(let urls) = AppDelegate().save(image: Data([1]), into: [folder], name: "a.png") else {
+            return XCTFail("not written")
+        }
+        XCTAssertEqual(urls.map(\.lastPathComponent), ["a.png"])
     }
 
     func testAnEmptyLogFileAcceptsASave() throws {

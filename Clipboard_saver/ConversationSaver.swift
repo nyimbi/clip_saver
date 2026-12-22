@@ -93,11 +93,37 @@ struct ConversationSaver {
         behaviour: BridgeRequest.Behaviour
     ) throws -> Result {
         let directory = try check(destination.directory)
+        let (conversation, images) = Self.prepare(conversation)
+        do {
+            try ImageAssets.write(images, in: directory)
+        } catch {
+            throw Failure.unwritable(directory.path)
+        }
         switch destination {
         case .separate: return try saveSeparate(conversation, into: directory, behaviour: behaviour)
         case .daily: return try saveDaily(conversation, into: directory)
         case .append(let url, _): return try saveAppending(conversation, into: url)
         }
+    }
+
+    /// Puts the turns in the form they will have on disk, so that what is
+    /// compared with a saved file is what was written to it.
+    static func prepare(_ conversation: Conversation) -> (Conversation, [String: Data]) {
+        var prepared = conversation
+        var images: [String: Data] = [:]
+        prepared.turns = conversation.turns.map { turn in
+            var turn = turn
+            if turn.format == .html {
+                turn.body = (HTMLToMarkdown.convert(turn.body) ?? turn.body)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                turn.format = .markdown
+            }
+            let extracted = ImageAssets.extract(from: turn.body)
+            turn.body = extracted.text
+            images.merge(extracted.files) { first, _ in first }
+            return turn
+        }
+        return (prepared, images)
     }
 
     // MARK: - One file per conversation
@@ -149,6 +175,11 @@ struct ConversationSaver {
             : name
         let url = directory.appendingPathComponent(target)
 
+        // Replacing turns rather than adding to them: keep what was there.
+        if action == .rewrite, let existing {
+            try keepHistory(of: existing.text, named: target, in: directory)
+        }
+
         // `unchanged` means the bytes are already correct, so writing them again
         // would churn the mtime and wake every watcher on the folder for no
         // reason.
@@ -157,6 +188,19 @@ struct ConversationSaver {
         }
 
         return result(path: url, action: describe(action), conversation: conversation)
+    }
+
+    private func keepHistory(of text: String, named name: String, in directory: URL) throws {
+        // Hidden, so neither search nor the next save reads it.
+        let history = directory.appendingPathComponent(".history", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
+        } catch {
+            throw Failure.unwritable(directory.path)
+        }
+        let stem = (name as NSString).deletingPathExtension
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        try writeAtomically(text, to: history.appendingPathComponent("\(stem) \(stamp).md"), directory: directory)
     }
 
     // MARK: - Daily note
@@ -330,6 +374,7 @@ struct ConversationSaver {
         // prefers a file that merely happens to be a prefix of it.
         var prefixMatch: (url: URL, text: String)?
         var editedMatch: (url: URL, text: String)?
+        var urlMatch: (url: URL, text: String, turns: Int)?
 
         for name in contents.sorted() where name.lowercased().hasSuffix(".md") {
             let url = directory.appendingPathComponent(name)
@@ -341,6 +386,11 @@ struct ConversationSaver {
             let parsed = ConversationRenderer.parse(from: text)
             if Fingerprint.canonical(source: parsed.source, model: parsed.model, turns: parsed.turns) == wanted {
                 return (url, text)
+            }
+            if let url = conversation.url, fields["url"] == url.absoluteString,
+               IncrementalSave.opensAlike(parsed.turns, conversation.turns),
+               parsed.turns.count > (urlMatch?.turns ?? -1) {
+                urlMatch = (url: directory.appendingPathComponent(name), text: text, turns: parsed.turns.count)
             }
             if prefixMatch == nil, isPrefix(of: parsed, of: conversation) {
                 prefixMatch = (url, text)
@@ -355,7 +405,7 @@ struct ConversationSaver {
         }
         // An exact or prefix match is a better answer than an edited one, so the
         // edited case is only returned when nothing else fits.
-        return prefixMatch ?? editedMatch
+        return prefixMatch ?? urlMatch.map { ($0.url, $0.text) } ?? editedMatch
     }
 
     /// Whether `existing` looks like a hand-edited copy of `incoming`.

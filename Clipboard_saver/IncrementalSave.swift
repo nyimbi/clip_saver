@@ -13,7 +13,7 @@ enum SaveAction: Equatable {
     case unchanged
     /// The new conversation is a strict prefix-extension of the old one.
     case append(turns: [Turn])
-    /// Same turns, but details changed (title, model, frontmatter).
+    /// The same page with turns replaced, such as a regenerated reply.
     case rewrite
     /// The two have diverged — the user edited the file, or the thread was
     /// regenerated. Never destructive.
@@ -80,13 +80,30 @@ enum IncrementalSave {
         // Strict prefix-extension. Compared on normalised content, so
         // whitespace differences from a different extraction strategy do not
         // read as divergence.
-        guard newTurns.count > oldTurns.count else { return .writeAlongside }
+        // A diverged thread at the same address is the same conversation. It
+        // may replace the file only when nothing suggests the capture is short.
+        let diverged: SaveAction = isSamePage(existing, incoming) && opensAlike(oldTurns, newTurns)
+            && newTurns.count >= oldTurns.count
+            && incoming.confidence?.complete != false ? .rewrite : .writeAlongside
+
+        guard newTurns.count > oldTurns.count else { return diverged }
         let prefix = newTurns.prefix(oldTurns.count)
         let prefixMatches = zip(prefix, oldTurns).allSatisfy { normalised($0) == normalised($1) }
-        guard prefixMatches else { return .writeAlongside }
+        guard prefixMatches else { return diverged }
 
         let addition = Array(newTurns.dropFirst(oldTurns.count))
         return addition.isEmpty ? .unchanged : .append(turns: addition)
+    }
+
+    /// The opening message tells one thread from another at the same address.
+    static func opensAlike(_ old: [Turn], _ new: [Turn]) -> Bool {
+        guard let first = old.first, let other = new.first else { return false }
+        return normalised(first) == normalised(other)
+    }
+
+    private static func isSamePage(_ existing: String, _ incoming: Conversation) -> Bool {
+        guard let url = incoming.url, let fields = Frontmatter.parse(existing) else { return false }
+        return fields["url"] == url.absoluteString
     }
 
     private static func normalised(_ turn: Turn) -> String {
